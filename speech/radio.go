@@ -1066,15 +1066,62 @@ func GetTrailing3Spoken(callsign string) string {
 }
 
 // spelledCallsign reports whether a callsign is spelled out character by
-// character: an N-number, or a registration with no digits such as the
+// character: an N-number, a registration whose country prefix has a digit
+// such as Aruba's "P4ABC", or a registration with no digits such as the
 // Canadian "CGABC", which has no flight number and no telephony.
 func spelledCallsign(callsign string) bool {
 	prefix, fnum := av.SplitCallsign(callsign)
-	if prefix == "N" {
+	if prefix == "N" || digitPrefixRegistration(callsign) {
 		return true
 	}
 	_, ok := db.DB.Callsigns[prefix]
 	return fnum == "" && !ok
+}
+
+// digitPrefixRegistration reports whether a callsign is a registration of a
+// country whose prefix has a digit in it ("P4", "3A", "9XR"). Only
+// countries have such prefixes, but one can also start a military
+// callsign (the USAF's "A61234" starts with the UAE's "A6"), so the rest of
+// the callsign must fit one of the country's formats.
+func digitPrefixRegistration(callsign string) bool {
+	for n := 1; n <= 3 && n < len(callsign); n++ {
+		code := callsign[:n]
+		if !strings.ContainsAny(code, "0123456789") {
+			continue
+		}
+		if al, ok := db.DB.Airlines[code]; ok &&
+			slices.ContainsFunc(al.Callsign.CallsignFormats, func(f string) bool { return fitsCallsignFormat(callsign[n:], f) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// fitsCallsignFormat reports whether s could have come from a callsign
+// format, where '#' is a digit, '@' is a letter, an 'x' starts the
+// format's weight, and any other character stands for itself.
+func fitsCallsignFormat(s, format string) bool {
+	format, _, _ = strings.Cut(format, "x")
+	if len(s) != len(format) {
+		return false
+	}
+	for i := range len(format) {
+		switch c := s[i]; format[i] {
+		case '#':
+			if c < '0' || c > '9' {
+				return false
+			}
+		case '@':
+			if c < 'A' || c > 'Z' {
+				return false
+			}
+		default:
+			if c != format[i] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // GetCallsignSpoken returns the spoken telephony string for a callsign, formatted as it would be
