@@ -172,7 +172,9 @@ func (s *Sim) handoffTrack(fp *FlightPlan, toTCP TCP) {
 	resolvedFrom := s.State.ResolveController(fp.TrackingController)
 	if s.isVirtualController(resolvedFrom) && s.isVirtualController(resolvedTCP) {
 		if callsign, ok := s.callsignForACID(fp.ACID); ok {
-			if s.Aircraft[callsign].goesOnCourseForVirtual() {
+			// One a virtual controller relays while the pilot still talks
+			// to a human is the human's to instruct.
+			if ac := s.Aircraft[callsign]; ac.goesOnCourseForVirtual() && !s.humanControlled(ac) {
 				s.enqueueDepartOnCourse(callsign)
 			}
 		} else if fp.TypeOfFlight == av.FlightTypeDeparture {
@@ -739,6 +741,10 @@ func (s *Sim) RejectPointOut(tcw TCW, acid ACID) error {
 type Handoff struct {
 	AutoAcceptTime    Time
 	ReceivingFacility string // only for auto accept
+	// RelayTo is set for a track a virtual controller has accepted and
+	// hands straight on under the facility's handoff_relays: at
+	// AutoAcceptTime it hands the track to RelayTo.
+	RelayTo TCP
 }
 
 type PointOut struct {
