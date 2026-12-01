@@ -7,6 +7,7 @@ package eram
 import (
 	"strings"
 	"testing"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/math"
@@ -470,5 +471,56 @@ func TestUserEmphasis(t *testing.T) {
 			t.Errorf("%s: pick on Field A taken while a command is entered", callsign)
 		}
 		h.ep.input.Clear()
+	}
+}
+
+// Field E shows the neighbor's id, HDDD, for a moment after a handoff to it
+// as a whole, then the position it picked, HD1F, and not the id once the
+// handoff is no longer with the neighbor.
+func TestNeighborHandoffFieldE(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sent    bool
+		handoff sim.ControlPosition // the flight plan's handoff controller
+		at      time.Duration
+		want    string
+	}{
+		{"on its way", false, "", 0, "HDDD"},
+		{"with the neighbor", true, "DDD1F", time.Second, "HDDD"},
+		{"after the moment", true, "DDD1F", 2 * time.Second, "HD1F"},
+		{"accepted or retracted", true, "", time.Second, ""},
+		{"handed elsewhere", true, "15", time.Second, "H-15"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := makeTrackTestHarness()
+			setNeighborHandoffs(h)
+			h.ctx.Client.State.Controllers = map[sim.ControlPosition]*av.Controller{
+				"DDD1F": {FacilityIdentifier: "DDD", Position: "1F"},
+				"15":    {Position: "15"},
+			}
+			trk := &sim.Track{
+				RadarTrack: av.RadarTrack{ADSBCallsign: "AAL1", Mode: av.TransponderModeAltitude,
+					TransponderAltitude: 11000, Groundspeed: 280},
+				FlightPlan: &sim.FlightPlan{ACID: "AAL1", OwningTCW: "TCW1", HandoffController: tc.handoff},
+			}
+			h.addTrack(trk)
+			h.frame(0)
+
+			state := h.ep.TrackState["AAL1"]
+			state.NeighborHandoffID = "DDD"
+			state.NeighborHandoffEndTime = sim.NewSimTime(h.start).Add(neighborHandoffShowTime)
+			state.NeighborHandoffSent = tc.sent
+
+			h.frame(tc.at)
+			fdb := h.ep.getDatablock(h.ctx, *trk, FullDatablock).(*fullDatablock)
+			text := dbText(fdb.fieldE[:])
+			if strings.HasPrefix(tc.want, "H") {
+				if text != tc.want || !fdb.fieldE[0].flashing {
+					t.Errorf("got %q blinking %v, want %q blinking", text, fdb.fieldE[0].flashing, tc.want)
+				}
+			} else if strings.HasPrefix(text, "H") {
+				t.Errorf("got %q, want no handoff", text)
+			}
+		})
 	}
 }
