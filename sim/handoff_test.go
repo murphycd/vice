@@ -739,3 +739,39 @@ func TestContactVirtualControllerEndsUploadedTrace(t *testing.T) {
 		})
 	}
 }
+
+// TestSendRouteCoordinates checks that QU draws the route through each of
+// its points and not only those in the navigation database. None of the
+// points here are in it, as with the latitude and longitude points and FRDs
+// of filed routes.
+func TestSendRouteCoordinates(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	ac.Nav.FlightState.GS = 240 // 4nm a minute
+	sub := s.eventStream.Subscribe()
+	defer sub.Unsubscribe()
+	coords := func(minutes int) []math.Point2LL {
+		t.Helper()
+		if err := s.SendRouteCoordinates(E2ETCW(), "AAL123", minutes); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range sub.Get() {
+			if e.Type == FixCoordinatesEvent {
+				return e.WaypointInfo
+			}
+		}
+		t.Fatalf("QU %d posted no route coordinates", minutes)
+		return nil
+	}
+
+	route := util.MapSlice(ac.Nav.Waypoints, func(wp av.Waypoint) math.Point2LL { return wp.Location })
+	if got := coords(-1); !slices.Equal(got, route) {
+		t.Errorf("QU /M drew %v, want the whole route %v", got, route)
+	}
+
+	// Two minutes is 8nm: 5nm to ONE, then a mile on to each of TWO, THREE
+	// and FOUR, where the line ends.
+	got := coords(2)
+	if len(got) != 4 || !slices.Equal(got[:3], route[:3]) || math.NMDistance2LL(got[3], route[3]) > 0.05 {
+		t.Errorf("QU 2 drew %v, want ONE TWO THREE and the end at FOUR %v", got, route[3])
+	}
+}
