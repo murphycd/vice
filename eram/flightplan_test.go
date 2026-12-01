@@ -206,3 +206,39 @@ func TestParseAltitudeBlock(t *testing.T) {
 		}
 	}
 }
+
+// A track a TRACON owns shows in readouts as the TRACON's STARS id alone,
+// not the position that has it; a sector of the user's own center or of a
+// neighboring center shows as itself, even when that center's letter is a
+// TRACON's one-letter id.
+func TestReadoutOwnerSTARSFacility(t *testing.T) {
+	h := makeCFRTestHarness(3)
+	h.ctx.Client.State.Controllers = map[sim.ControlPosition]*av.Controller{
+		"15":    {Position: "15", ERAMFacility: true},
+		"DDD1E": {Position: "1E", FacilityIdentifier: "DDD"},
+		"D23":   {Position: "23", FacilityIdentifier: "D", ERAMFacility: true},
+	}
+	h.ctx.Client.State.HandoffIDs = []sim.HandoffID{{ID: "D21", StarsID: "DDD", SingleCharStarsID: "D"}}
+	h.ctx.Client.State.Tracks["AAL2"].FlightPlan.TrackingController = "DDD1E"
+	h.ctx.Client.State.Tracks["AAL3"].FlightPlan.TrackingController = "D23"
+
+	for _, tc := range []struct{ acid, want string }{
+		{"AAL1", "AAL1(15)"}, {"AAL2", "AAL2(DDD)"}, {"AAL3", "AAL3(D23)"},
+	} {
+		status, err, _ := h.ep.tryExecuteUserCommand(h.ctx, "QF R "+tc.acid, nil, nil)
+		if err != nil {
+			t.Fatalf("QF R %s: %v", tc.acid, err)
+		}
+		if ra := strings.Join(status.responseArea, "\n"); !strings.Contains(ra, " "+tc.want+" ") {
+			t.Errorf("readout %q, want the owner as %s", ra, tc.want)
+		}
+	}
+
+	h.ep.CFREntries = []sim.ACID{"AAL1", "AAL2"}
+	l := h.ep.layoutCFR(h.ctx)
+	for i, want := range []string{"001 AAL1(15)", "002 AAL2(DDD)"} {
+		if got := l.entries[i].flid; got != want {
+			t.Errorf("CFR entry %q, want %q", got, want)
+		}
+	}
+}
