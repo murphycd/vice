@@ -99,29 +99,7 @@ func (s *Sim) RepositionTrack(tcw TCW, acid ACID, callsign av.ADSBCallsign, p ma
 func (s *Sim) HandoffTrack(tcw TCW, acid ACID, toTCP TCP) error {
 	if err := s.dispatchTrackedFlightPlanCommand(tcw, acid,
 		func(tcw TCW, fp *FlightPlan, ac *Aircraft) error {
-			// Resolve the target TCP - it may be consolidated to another controller
-			resolvedTCP := s.State.ResolveController(toTCP)
-			if _, ok := s.State.Controllers[resolvedTCP]; !ok {
-				return av.ErrNoController
-			} else if s.State.TCWControlsPosition(tcw, toTCP) {
-				// Can't handoff to any position we control (primary or consolidated secondary)
-				return av.ErrInvalidController
-			} else if ac != nil {
-				// Disallow handoff if there's a beacon code mismatch.
-				squawkingSPC, _ := ac.Squawk.IsSPC()
-				if ac.Squawk != ac.FlightPlan.AssignedSquawk && !squawkingSPC {
-					return ErrBeaconMismatch
-				}
-			}
-
-			// Can't hand off a local flight plan to an external facility.
-			toCtrl := s.State.Controllers[resolvedTCP]
-			if toCtrl.IsExternal() &&
-				(fp.PlanType == LocalNonEnroute || fp.PlanType == RemoteNonEnroute) {
-				return ErrIllegalTrackLocalFP
-			}
-
-			return nil
+			return s.checkHandoff(tcw, fp, ac, toTCP)
 		},
 		func(tcw TCW, fp *FlightPlan, ac *Aircraft) {
 			// Pass the original toTCP so HandoffTrackController records the actual target position
@@ -130,6 +108,34 @@ func (s *Sim) HandoffTrack(tcw TCW, acid ACID, toTCP TCP) error {
 		return err
 	}
 	s.publish()
+	return nil
+}
+
+// checkHandoff returns the error, if any, that prevents the track from
+// being handed off to toTCP.
+func (s *Sim) checkHandoff(tcw TCW, fp *FlightPlan, ac *Aircraft, toTCP TCP) error {
+	// Resolve the target TCP - it may be consolidated to another controller
+	resolvedTCP := s.State.ResolveController(toTCP)
+	if _, ok := s.State.Controllers[resolvedTCP]; !ok {
+		return av.ErrNoController
+	} else if s.State.TCWControlsPosition(tcw, toTCP) {
+		// Can't handoff to any position we control (primary or consolidated secondary)
+		return av.ErrInvalidController
+	} else if ac != nil {
+		// Disallow handoff if there's a beacon code mismatch.
+		squawkingSPC, _ := ac.Squawk.IsSPC()
+		if ac.Squawk != ac.FlightPlan.AssignedSquawk && !squawkingSPC {
+			return ErrBeaconMismatch
+		}
+	}
+
+	// Can't hand off a local flight plan to an external facility.
+	toCtrl := s.State.Controllers[resolvedTCP]
+	if toCtrl.IsExternal() &&
+		(fp.PlanType == LocalNonEnroute || fp.PlanType == RemoteNonEnroute) {
+		return ErrIllegalTrackLocalFP
+	}
+
 	return nil
 }
 

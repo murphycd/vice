@@ -468,6 +468,46 @@ func resolveERAMCoordination(sg *Group, configs map[string]*sim.FacilityConfig) 
 	}
 }
 
+// resolveNeighborHandoffs writes the receiving controllers of the
+// facility's neighbor_handoffs as ControlPositions has them, so the group
+// must have its neighbors' controllers. A receiving controller of D21's
+// may be given as 1F, D1F or DDD1F. If report is set, it reports one that
+// isn't a position of that neighbor.
+func resolveNeighborHandoffs(sg *Group, report bool, e *util.ErrorLogger) {
+	fc := &sg.FacilityConfig
+	for _, id := range util.SortedMapKeys(fc.FacilityAdaptation.NeighborHandoffs) {
+		nh := fc.FacilityAdaptation.NeighborHandoffs[id]
+		prefix := neighborPrefix(id, fc.HandoffIDs)
+		if nh == nil || prefix == "" {
+			continue // Reported with the facility config.
+		}
+
+		e.Push(sg.facility())
+		e.Push(fmt.Sprintf("neighbor_handoffs[%s]", id))
+		resolve := func(tcp *sim.TCP) {
+			for _, r := range []sim.TCP{sg.resolveController(*tcp), sim.TCP(prefix) + *tcp} {
+				if ctrl := fc.ControlPositions[r]; ctrl != nil && ctrl.FacilityIdentifier == prefix {
+					*tcp = r
+					return
+				}
+			}
+			if report {
+				e.ErrorString(`"receiving_controller" %q is not one of %s's "control_positions"`, *tcp, id)
+			}
+		}
+		for i := range nh.Fixes {
+			resolve(&nh.Fixes[i].ReceivingController)
+		}
+		for i := range nh.Areas {
+			for j := range nh.Areas[i].Strata {
+				resolve(&nh.Areas[i].Strata[j].ReceivingController)
+			}
+		}
+		e.Pop()
+		e.Pop()
+	}
+}
+
 // validateCoordinationFixes checks that each coordination fix the host's
 // arts_coordination can hand this facility is one the facility can match.
 // Flight plans carry 3-character fix ids, so a fix that is neither an adapted

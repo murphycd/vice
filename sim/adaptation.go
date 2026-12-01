@@ -105,6 +105,10 @@ type FacilityAdaptation struct {
 	// configuration rather than on a TRACON's.
 	ArtsCoordination map[string]*enroute.ArtsCoordEntry `json:"arts_coordination,omitempty"`
 	Restrictions     []enroute.Restriction              `json:"restrictions,omitempty"`
+	// NeighborHandoffs are the airspace of the neighbors, by handoff id,
+	// that a track can be handed to as a whole; see NeighborHandoff. They
+	// also live on the ARTCC's configuration.
+	NeighborHandoffs map[string]*NeighborHandoff `json:"neighbor_handoffs,omitempty"`
 
 	// Airpsace filters
 	Filters struct {
@@ -841,6 +845,14 @@ func (fa *FacilityAdaptation) Finalize(loc av.Locator, e *util.ErrorLogger) {
 		}
 	}
 	e.Pop()
+
+	for _, id := range util.SortedMapKeys(fa.NeighborHandoffs) {
+		if nh := fa.NeighborHandoffs[id]; nh != nil {
+			e.Push(fmt.Sprintf("neighbor_handoffs[%s]", id))
+			nh.finalize(loc, e)
+			e.Pop()
+		}
+	}
 }
 
 func (fa FacilityAdaptation) CheckScratchpad(sp string) bool {

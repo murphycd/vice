@@ -1465,7 +1465,9 @@
                     <td>Array of objects</td>
                     <td><p>An array of objects identifying neighboring facilities and mapping them
                         to short position identifiers used in handoff route specifications (e.g., <code>/ho1Z</code>).
-                        Controllers from each listed facility are loaded and may participate in handoffs.</p>
+                        Controllers from each listed facility are loaded and may participate in handoffs. On an
+                        ERAM scope, a neighbor adapted in <a href="#fe-config-eram">"neighbor_handoffs"</a> can also
+                        be handed a track as a whole, by its "single_char_stars_id", "stars_id" or "prefix".</p>
                     </td>
                   </tr>
                   <tr><td colspan="3">
@@ -2205,6 +2207,187 @@
                         I-beam); one below it is drawn as an uncorrelated beacon target, or with a V if it squawks 1200.
                         If unspecified, the default is 6000.</td>
                     </tr>
+                    <tr>
+                      <td>"neighbor_handoffs"</td>
+                      <td>Object</td>
+                      <td><p>(<i>Optional</i>) The airspace of neighboring facilities that a track can be
+                          handed to as a whole: the controller enters only the neighbor's
+                          <code>"single_char_stars_id"</code> or <code>"stars_id"</code> from
+                          <a href="#fe-facility-config">"handoff_ids"</a> (<code>D</code> or <code>DDD</code>
+                          for D21), or a neighboring center's <code>"prefix"</code> (<code>G</code> for ZAU),
+                          instead of a sector, and the position that receives the
+                          <a href="index.html#eram-handoffs">handoff</a> is picked for the flight. A neighbor
+                          without an entry here can't be named as a whole; a handoff to one of its positions
+                          (<code>D1F</code>) works either way.</p>
+                        <p>Each key is the neighbor's <code>"id"</code> in
+                          <a href="#fe-facility-config">"handoff_ids"</a> (<code>"D21"</code>,
+                          <code>"ZAU"</code>). The neighbor's airspace is given as areas, each divided into
+                          altitude strata; each stratum of an area is a fixed airspace volume that one of the
+                          neighbor's positions owns. The receiving position is picked when the handoff is
+                          entered, in this order:</p>
+                        <ol>
+                          <li>If the flight's filed route, or the route it is cleared on, names one of the
+                            <code>"fixes"</code>, even one it has already passed, the position of the first
+                            of those fixes in the list whose altitude band, if it has one, holds the
+                            flight's altitude.</li>
+                          <li>Otherwise the owner of the volume the flight enters: the area where its path
+                            from its present position first goes into the neighbor, and in it the stratum of
+                            its altitude. The path follows the flight's route and carries on past its end
+                            the way its last leg points, unless the route ends where the flight lands, or,
+                            if it is on a heading, follows the heading, including a heading or direct the
+                            pilot hasn't started flying yet. A flight
+                            already inside an area is in that one; a flight with neither a route ahead nor
+                            an assigned heading is followed along its present heading.</li>
+                          <li>If the path enters no area, the area nearest the flight. If the altitude is in
+                            none of the area's strata, the nearest stratum.</li>
+                        </ol>
+                        <p>This is evaluated when the handoff is made and does not change the flight plan's
+                          coordination fix; it is separate from <a href="#fe-config-eram">"arts_coordination"</a>
+                          (see <a href="#fe-pseudo-eram">Coordination Fixes and Fix Pairs</a>). Each value has
+                          the following members:</p>
+                      </td>
+                    </tr>
+                    <tr><td colspan="3">
+                        <details class="json-fields"><summary>"neighbor_handoffs" members</summary>
+                          <table class="table">
+                            <thead>
+                              <tr><th>Element</th><th>Type</th><th>Description</th></tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <td>"altitude_kind"</td>
+                                <td>String</td>
+                                <td>(<i>Optional</i>) The flight's altitude that the strata are compared with,
+                                  written exactly so: "Assigned", the hard altitude, which is the default, or
+                                  "Interim", the interim altitude if the flight has one and the hard altitude
+                                  otherwise. The hard altitude is the assigned altitude or, for an arrival
+                                  descending via a STAR, the altitude its data block shows. A block altitude
+                                  counts as its upper limit, and a flight with no altitude is compared by its
+                                  requested altitude.</td>
+                              </tr>
+                              <tr>
+                                <td>"fixes"</td>
+                                <td>Array of objects</td>
+                                <td>(<i>Optional</i>) Fixes that send a flight to a position whatever its path,
+                                  and whatever its altitude unless the fix is given an altitude band, tried in
+                                  order before the areas. A fix may be listed more than once only with altitude
+                                  bands that do not overlap. Each has the following members:</td>
+                              </tr>
+                              <tr><td colspan="3">
+                                  <details class="json-fields"><summary>"fixes" members</summary>
+                                    <table class="table">
+                                      <thead>
+                                        <tr><th>Element</th><th>Type</th><th>Description</th></tr>
+                                      </thead>
+                                      <tbody>
+                                        <tr>
+                                          <td>"fix"</td>
+                                          <td>String</td>
+                                          <td>The name of a fix, in capitals (e.g., "TPGUN").</td>
+                                        </tr>
+                                        <tr>
+                                          <td>"altitude"</td>
+                                          <td>Array of 2 integers</td>
+                                          <td>(<i>Optional</i>) An altitude band in hundreds of feet, both ends
+                                            included (e.g., <code>[80, 600]</code>). Only a flight whose
+                                            altitude, compared as for the strata, is in the band goes by this
+                                            fix; others go by a later fix or by the areas. Without it, the fix
+                                            takes flights at any altitude.</td>
+                                        </tr>
+                                        <tr>
+                                          <td>"receiving_controller"</td>
+                                          <td>String</td>
+                                          <td>The neighbor's position that receives such flights, written
+                                            with or without the neighbor's id (<code>"1F"</code>,
+                                            <code>"D1F"</code> or <code>"DDD1F"</code>). It must be one of the
+                                            neighbor's <a href="#fe-facility-config">"control_positions"</a>.</td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
+                                  </details>
+                              </td></tr>
+                              <tr>
+                                <td>"areas"</td>
+                                <td>Array of objects</td>
+                                <td>The parts of the neighbor's airspace. At least one is required. Where areas
+                                  overlap, the first one listed is used. Each has the following members:</td>
+                              </tr>
+                              <tr><td colspan="3">
+                                  <details class="json-fields"><summary>"areas" members</summary>
+                                    <table class="table">
+                                      <thead>
+                                        <tr><th>Element</th><th>Type</th><th>Description</th></tr>
+                                      </thead>
+                                      <tbody>
+                                        <tr>
+                                          <td>"name"</td>
+                                          <td>String</td>
+                                          <td>A name for the area, used in error messages and the log.</td>
+                                        </tr>
+                                        <tr>
+                                          <td>"boundary"</td>
+                                          <td>Array of <a href="#fe-locations">locations</a></td>
+                                          <td>The area's lateral boundary, at least three points; the last
+                                            is joined back to the first.</td>
+                                        </tr>
+                                        <tr>
+                                          <td>"strata"</td>
+                                          <td>Array of objects</td>
+                                          <td>The area's altitude bands, which may not overlap. At least one
+                                            is required. Each has the following members:</td>
+                                        </tr>
+                                        <tr><td colspan="3">
+                                            <details class="json-fields"><summary>"strata" members</summary>
+                                              <table class="table">
+                                                <thead>
+                                                  <tr><th>Element</th><th>Type</th><th>Description</th></tr>
+                                                </thead>
+                                                <tbody>
+                                                  <tr>
+                                                    <td>"altitude"</td>
+                                                    <td>Array of two numbers</td>
+                                                    <td>The band, in hundreds of feet with both ends included,
+                                                      from 0 up, e.g. <code>[120, 170]</code>.</td>
+                                                  </tr>
+                                                  <tr>
+                                                    <td>"receiving_controller"</td>
+                                                    <td>String</td>
+                                                    <td>The neighbor's position that owns the band, written as
+                                                      for <code>"fixes"</code>.</td>
+                                                  </tr>
+                                                </tbody>
+                                              </table>
+                                            </details>
+                                        </td></tr>
+                                      </tbody>
+                                    </table>
+                                  </details>
+                              </td></tr>
+                            </tbody>
+                          </table>
+                          <p>For example, in ZOB's configuration, to send flights over TPGUN to D21's 1F, and
+                            other flights entering D21's north area to 1P up to 11,000 feet and to 1E from
+                            12,000 to 17,000 feet:</p>
+                          <pre>"neighbor_handoffs": {
+    "D21": {
+        "fixes": [
+            { "fix": "TPGUN", "receiving_controller": "1F" }
+        ],
+        "areas": [
+            {
+                "name": "north",
+                "boundary": [ "N042.30.00.000,W083.18.00.000", "N042.30.00.000,W082.42.00.000",
+                              "N042.12.00.000,W082.42.00.000", "N042.12.00.000,W083.18.00.000" ],
+                "strata": [
+                    { "altitude": [0, 110], "receiving_controller": "1P" },
+                    { "altitude": [120, 170], "receiving_controller": "1E" }
+                ]
+            }
+        ]
+    }
+}</pre>
+                        </details>
+                    </td></tr>
                     <tr>
                       <td>"restrictions"</td>
                       <td>Array of objects</td>
@@ -4000,6 +4183,10 @@
                 <p>Because this decides initial ownership, it takes precedence over the inbound flow and
                   departure assignments in the scenario's
                   <a href="#fe-config-common">configuration</a> wherever a fix pair matches.</p>
+                <p>None of this picks the position that receives a handoff a controller makes later to a
+                  neighbor as a whole, entered without a sector: that is
+                  <a href="#fe-config-eram">"neighbor_handoffs"</a>, which is evaluated when the handoff is
+                  made, from the flight's position and path at that time.</p>
               </section><!--//section-->
               <section class="docs-section" id="fe-video-maps">
                 <h2 class="section-heading">Video Maps</h2>

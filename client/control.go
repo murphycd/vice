@@ -161,6 +161,17 @@ func (c *ControlClient) HandoffTrack(acid sim.ACID, to sim.ControlPosition, call
 	}, &update, nil), &update, callback))
 }
 
+// HandoffTrackToNeighbor hands the track to the neighbor whose handoff id is
+// neighbor, at the position its adaptation picks for the flight.
+func (c *ControlClient) HandoffTrackToNeighbor(acid sim.ACID, neighbor string, callback func(error)) {
+	var update server.SimStateUpdate
+	c.addCall(makeStateUpdateRPCCall(c.client.Go(server.HandoffTrackToNeighborRPC, &server.NeighborHandoffArgs{
+		ControllerToken: c.controllerToken,
+		ACID:            acid,
+		Neighbor:        neighbor,
+	}, &update, nil), &update, callback))
+}
+
 func (c *ControlClient) AcceptHandoff(acid sim.ACID, callback func(error)) {
 	var update server.SimStateUpdate
 	c.addCall(makeStateUpdateRPCCall(c.client.Go(server.AcceptHandoffRPC, &server.AcceptHandoffArgs{
