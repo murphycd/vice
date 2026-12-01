@@ -1427,17 +1427,20 @@ func sayFlightNumber(id string) string {
 	if len(id) == 0 {
 		return ""
 	}
-	if id[0] != '0' {
-		// No leading zeros, just do regular group form.
+	if id[0] != '0' && len(id) < 5 {
+		// No leading zeros, just do regular group form. Five digits are
+		// the last of a military serial number (7110.65 2-4-20, Aircraft
+		// Identification), and serial numbers are said as separate digits
+		// (2-4-17a, Numbers Usage).
 		n, _ := strconv.Atoi(id)
 		return groupForm(n)
 	} else {
 		// Digits individually
-		var s strings.Builder
+		var s []string
 		for _, d := range id {
-			s.WriteString(sayDigit(int(d-'0')) + " ")
+			s = append(s, sayDigit(int(d-'0')))
 		}
-		return s.String()
+		return strings.Join(s, " ")
 	}
 }
 
