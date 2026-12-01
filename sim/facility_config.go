@@ -348,6 +348,9 @@ func (fc *FacilityConfig) validateSTARSAdaptation(e *util.ErrorLogger) {
 			e.ErrorString("controllers[%s]: the altitude limits filters are ERAM-only", tcp)
 		}
 	}
+	if len(fa.NeighborHandoffs) > 0 {
+		e.ErrorString(`"neighbor_handoffs" are ERAM-only`)
+	}
 
 	// Aircraft type classes, then the fix-pair configuration that references
 	// them.
@@ -707,6 +710,8 @@ func (fc *FacilityConfig) validateERAMAdaptation(e *util.ErrorLogger) {
 
 	// Pseudo-ERAM coordination adaptation.
 	enroute.Validate(fa.ArtsCoordination, fa.Restrictions, e)
+
+	fc.validateNeighborHandoffs(e)
 
 	for tcp, config := range fa.Positions {
 		e.Push(fmt.Sprintf("controllers[%s]", tcp))
