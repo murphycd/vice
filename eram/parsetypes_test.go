@@ -167,3 +167,31 @@ func TestQSHeadingAndSpeed(t *testing.T) {
 		}
 	}
 }
+
+// The sector id parser takes a neighbor's full STARS id when it is
+// adapted for handoffs as a whole.
+func TestSectorIDParserNeighbor(t *testing.T) {
+	h := makeTrackTestHarness()
+	setNeighborHandoffs(h)
+
+	p := &sectorIDParser{}
+	for _, tc := range []struct {
+		text, id string
+		ok       bool
+	}{
+		{"D AAL1", "D", true},
+		{"DDD AAL1", "DDD", true},
+		{"G AAL1", "G", true}, // a single letter is a sector id either way
+		{"D1F AAL1", "D1F", true},
+		{"CCC AAL1", "", false}, // CLE has no neighbor_handoffs
+		{"XYZ AAL1", "", false},
+		{"GGG AAL1", "", false},
+	} {
+		v, rest, ok, err := p.Parse(h.ep, h.ctx, nil, tc.text)
+		if err != nil || ok != tc.ok {
+			t.Errorf("%q: got ok %v error %v, want ok %v", tc.text, ok, err, tc.ok)
+		} else if ok && (v != tc.id || rest != " AAL1") {
+			t.Errorf("%q: got %v and %q, want %q and \" AAL1\"", tc.text, v, rest, tc.id)
+		}
+	}
+}

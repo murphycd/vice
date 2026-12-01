@@ -8963,6 +8963,12 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
               space, and the aircraft's FLID. Handoffs may be made to other sectors in your ARTCC, to adjacent
               ARTCCs, and to TRACONs. Slewing a track that is being handed off to you accepts the handoff; slewing a
               track that you are handing off recalls the handoff.</p>
+            <p>If the facility adapts it, a track can also be handed to a neighboring facility as a whole:
+              enter the TRACON's one-letter or three-letter STARS id (<code>D</code> or <code>DDD</code> for
+              Detroit) or the neighboring center's letter instead of a sector ID. The position that receives
+              the handoff is picked from the flight's route or heading, its altitude, and the neighbor's
+              airspace. For a TRACON, field E shows <code>H</code> and the TRACON's id (<code>HDDD</code>) for
+              a moment and then the position picked (<code>HD1F</code>).</p>
             <p>While a handoff is in progress, field E of the track's FDB alternates between its ground speed and
               <code>H</code> followed by the receiving sector's ID. When the receiving sector accepts the handoff,
               field E alternates between the ground speed and <code>O</code> followed by the new owner's ID for 30

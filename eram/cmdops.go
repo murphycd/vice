@@ -814,7 +814,7 @@ func handleInitiateHandoff(ep *Scope, ctx *scope.Context, sector string, trk *si
 		return CommandStatus{}, ErrIllegalACID
 	}
 
-	err := ep.handoffTrack(ctx, trk.FlightPlan.ACID, sector)
+	err := ep.handoffTrack(ctx, trk, sector)
 	if err != nil {
 		return CommandStatus{}, err
 	}

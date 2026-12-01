@@ -378,6 +378,9 @@ func (h *sectorIDParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInpu
 		return nil, text, false, nil
 	} else if isSectorID(field) {
 		return field, remaining, true, nil
+	} else if _, ok := neighborHandoffID(ctx, field); ok {
+		// A neighbor's STARS id, DDD, names the facility as a whole.
+		return field, remaining, true, nil
 	} else {
 		return nil, text, false, nil
 	}
@@ -387,7 +390,7 @@ func isSectorID(field string) bool {
 	// Sector ID formats:
 	// - Two digits: "15", "20" (for same facility center sectors)
 	// - Facility + sector: "B20", "N2K", "NNN2K", "NN2G"
-	// - Single letter (rare, for single-character shortcuts; used more when fix pairs are a thing)
+	// - Single letter, a neighbor as a whole (handed off to with neighbor_handoffs)
 
 	if len(field) == 2 && isNum(field[0]) && isAlpha(field[1]) {
 		// Standard format: digit + letter

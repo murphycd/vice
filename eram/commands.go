@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/rpc"
 	"slices"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/client"
@@ -135,8 +136,34 @@ func (ep *Scope) flightPlanDirect(ctx *scope.Context, trk *sim.Track, fixes []st
 	return nil
 }
 
-func (ep *Scope) handoffTrack(ctx *scope.Context, acid sim.ACID, controller string) error {
+// neighborHandoffID returns the handoff id of the neighbor that id names
+// as a whole, its letter or its STARS id, if the facility adapts
+// neighbor_handoffs for it.
+func neighborHandoffID(ctx *scope.Context, id string) (sim.HandoffID, bool) {
+	for _, hid := range ctx.Client.State.HandoffIDs {
+		if ctx.Client.State.FacilityAdaptation.NeighborHandoffs[hid.ID] == nil {
+			continue
+		}
+		if id == hid.SingleCharStarsID || id == hid.StarsID || (hid.StarsID == "" && id == hid.Prefix) {
+			return hid, true
+		}
+	}
+	return sim.HandoffID{}, false
+}
+
+// neighborHandoffShowTime is how long Field E shows the id of a neighbor
+// the user hands a track to as a whole before the position it picks.
+const neighborHandoffShowTime = 1500 * time.Millisecond
+
+func (ep *Scope) handoffTrack(ctx *scope.Context, trk *sim.Track, controller string) error {
+	acid := trk.FlightPlan.ACID
 	control, err := ep.lookupControllerForID(ctx, controller)
+	if err != nil || control == nil {
+		if hid, ok := neighborHandoffID(ctx, controller); ok {
+			ep.handoffTrackToNeighbor(ctx, trk, hid)
+			return nil
+		}
+	}
 	if err != nil {
 		ep.displayError(err, ctx)
 		return err
@@ -149,6 +176,28 @@ func (ep *Scope) handoffTrack(ctx *scope.Context, acid sim.ACID, controller stri
 		func(err error) { ep.displayError(err, ctx) })
 
 	return nil
+}
+
+// handoffTrackToNeighbor hands the track to a neighbor as a whole; the sim
+// picks the position. As on the real scope, Field E shows the neighbor's
+// STARS id first, HDDD, and then the position, HD1F (5.1.5.16).
+func (ep *Scope) handoffTrackToNeighbor(ctx *scope.Context, trk *sim.Track, hid sim.HandoffID) {
+	state := ep.TrackState[trk.ADSBCallsign]
+	if state != nil && hid.StarsID != "" {
+		state.NeighborHandoffID = hid.StarsID
+		state.NeighborHandoffEndTime = ctx.InterpolatedSimTime.Add(neighborHandoffShowTime)
+		state.NeighborHandoffSent = false
+	}
+	ctx.Client.HandoffTrackToNeighbor(trk.FlightPlan.ACID, hid.ID, func(err error) {
+		if state != nil {
+			if err != nil {
+				state.NeighborHandoffEndTime = sim.Time{}
+			} else {
+				state.NeighborHandoffSent = true
+			}
+		}
+		ep.displayError(err, ctx)
+	})
 }
 
 func (ep *Scope) pointOutTrack(ctx *scope.Context, trk *sim.Track, sector string) error {
@@ -295,11 +344,11 @@ func (ep *Scope) tryGetClosestTrack(ctx *scope.Context, mousePosition [2]float32
 }
 
 func (ep *Scope) lookupControllerForID(ctx *scope.Context, controller string) (*av.Controller, error) {
-	// Look at the length of the controller string passed in. If it's one character, ERAM would have to find which controller it goes to.
-	// That is not here yet, so return an error.
+	// Look at the length of the controller string passed in. One character
+	// names no position; handoffTrack takes it as a neighbor as a whole.
 	for _, control := range ctx.Client.State.Controllers {
 		switch len(controller) {
-		case 1: // Cannot do anything with single characters in ERAM yet. TODO: fix pairs
+		case 1: // A neighbor as a whole, if anything; see handoffTrack.
 			return nil, ErrSectorNotActive
 		case 2: // Handing off to other sectors within the same ARTCC
 			if control.FacilityIdentifier == "" {
