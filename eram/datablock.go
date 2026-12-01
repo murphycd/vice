@@ -921,6 +921,24 @@ func sectorDisplayID(ctx *scope.Context, p sim.ControlPosition) string {
 	return string(p)
 }
 
+// ownerDisplayID returns the ID a flight plan readout shows for the owner
+// of a track. A position of a STARS facility shows as the facility's STARS
+// id alone, DDD rather than DDD1E, since the center sees only that the
+// TRACON has the track and not which of its positions.
+func ownerDisplayID(ctx *scope.Context, p sim.ControlPosition) string {
+	ctrl := ctx.GetResolvedController(p)
+	if ctrl == nil || ctrl.FacilityIdentifier == "" {
+		return string(p)
+	}
+	for _, hid := range ctx.Client.State.HandoffIDs {
+		ids := []string{hid.StarsID, hid.TwoCharStarsID, hid.SingleCharStarsID, hid.Prefix}
+		if hid.StarsID != "" && slices.Contains(ids, ctrl.FacilityIdentifier) {
+			return hid.StarsID
+		}
+	}
+	return string(p)
+}
+
 // shortFieldERAMID returns the ERAM Field E sector identifier for a
 // given facility prefix and position. The format depends on the
 // facility's FieldEFormat, which determines which identifier and how

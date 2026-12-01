@@ -173,7 +173,7 @@ func handleFlightPlanReadoutRA(ep *Scope, ctx *scope.Context, trk *sim.Track) (C
 		The aircraft's flight plan remarks (not in FlightPlan so nothing for now)
 	*/
 	zTime := ctx.Client.State.SimTime.Format("1504")
-	readout := fmt.Sprintf("%v %v(%v) %v %v %v %v %v", fp.CID, fp.ACID, fp.TrackingController,
+	readout := fmt.Sprintf("%v %v(%v) %v %v %v %v %v", fp.CID, fp.ACID, ownerDisplayID(ctx, fp.TrackingController),
 		formatAircraftData(fp), fp.AssignedSquawk, fp.CruiseSpeed, formatAssignedAltitude(fp),
 		formatRoute(fp, &ctx.Client.State))
 	// The readout of an active flight always shows the non-ADS-B indicator
@@ -304,7 +304,7 @@ func (ep *Scope) layoutCFR(ctx *scope.Context) cfrLayout {
 		e := cfrEntry{
 			acid:       acid,
 			nonADSB:    ps.NonADSBIndicator && nonADSB(ep.radarSample(trk)),
-			flid:       fmt.Sprintf("%s(%s)", fp.ACID, fp.TrackingController),
+			flid:       fmt.Sprintf("%s(%s)", fp.ACID, ownerDisplayID(ctx, fp.TrackingController)),
 			newlyAdded: time.Since(ep.cfrAdded[acid]) < cfrNewEntryTime,
 		}
 		if shown(func(ps *Preferences) *bool { return &ps.CFR.ShowCID }) {
