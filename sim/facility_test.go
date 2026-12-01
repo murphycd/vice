@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/aviation/db"
 	"github.com/mmp/vice/enroute"
 	"github.com/mmp/vice/log"
 	"github.com/mmp/vice/math"
@@ -525,5 +526,51 @@ func TestSTARSMacrosForConfiguration(t *testing.T) {
 		if !strings.Contains(errs, want) {
 			t.Errorf("missing error %q in:\n%s", want, errs)
 		}
+	}
+}
+
+// A neighbor outside the FAA's data, such as Toronto Centre, lists its
+// positions in handoff_ids and is named by a letter prefix.
+func TestHandoffIDControlPositions(t *testing.T) {
+	db.InitDB()
+	toronto := func() map[TCP]*av.Controller {
+		return map[TCP]*av.Controller{
+			"KF": {Frequency: 135625, RadioName: "Toronto Centre"},
+			"HM": {Frequency: 132475, RadioName: "Toronto Centre"},
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		hid  HandoffID
+		want []string
+	}{
+		{"Toronto by its letter", HandoffID{ID: "ZYZ", Prefix: "O", ControlPositions: toronto()}, nil},
+		{"Toronto by a STARS id", HandoffID{ID: "ZYZ", StarsID: "OOO", SingleCharStarsID: "O",
+			FieldEFormat: "OneLetterAndSubset", ControlPositions: toronto()}, []string{`must use "prefix"`}},
+		{"positions for a facility vice has", HandoffID{ID: "D21", StarsID: "DDD", SingleCharStarsID: "D",
+			FieldEFormat: "OneLetterAndSubset", ControlPositions: toronto()}, []string{"only for a neighbor outside the FAA's data"}},
+		{"a bad position", HandoffID{ID: "ZYZ", Prefix: "O", ControlPositions: map[TCP]*av.Controller{
+			"KFX": {Frequency: 100000}}},
+			[]string{"must be 2 characters", "invalid frequency", `no "radio_name"`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fc := &FacilityConfig{HandoffIDs: []HandoffID{tc.hid}}
+			var e util.ErrorLogger
+			fc.Finalize("configurations/ZOB/ZOB.json", &e)
+			var errs []string
+			for err := range e.Errors() {
+				if strings.Contains(err, "handoff_id") {
+					errs = append(errs, err)
+				}
+			}
+			if len(errs) != len(tc.want) {
+				t.Fatalf("got handoff_id errors %q, want %d", errs, len(tc.want))
+			}
+			for _, want := range tc.want {
+				if !slices.ContainsFunc(errs, func(err string) bool { return strings.Contains(err, want) }) {
+					t.Errorf("%q wasn't reported: %q", want, errs)
+				}
+			}
+		})
 	}
 }

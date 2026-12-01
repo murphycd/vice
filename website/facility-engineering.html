@@ -1483,6 +1483,17 @@
                           <tbody>
 
                             <tr>
+                              <td>"control_positions"</td>
+                              <td>Object</td>
+                              <td>(<i>Optional</i>) The positions of a neighbor outside the FAA's data, such as a
+                                Canadian center, which has no configuration file of its own, written as in a
+                                configuration's <code>"control_positions"</code> (two-character positions, each with a
+                                "frequency" and "radio_name"). Such a neighbor is named by a letter
+                                <code>"prefix"</code>, as a center is, and its positions may be letters only: with
+                                <code>"prefix": "O"</code>, Toronto's Kitchener sector <code>"KF"</code> is
+                                <code>OKF</code>.</td>
+                            </tr>
+                            <tr>
                               <td>"field_e_format"</td>
                               <td>String</td>
                               <td>Specifies the Field E format for identifying a TRACON neighbor from an ARTCC.

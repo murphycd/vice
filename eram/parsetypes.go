@@ -381,6 +381,8 @@ func (h *sectorIDParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInpu
 	} else if _, ok := neighborHandoffID(ctx, field); ok {
 		// A neighbor's STARS id, DDD, names the facility as a whole.
 		return field, remaining, true, nil
+	} else if isLetterSectorID(ep, ctx, field) {
+		return field, remaining, true, nil
 	} else {
 		return nil, text, false, nil
 	}
@@ -423,6 +425,14 @@ func isSectorID(field string) bool {
 	return false
 }
 
+// isLetterSectorID reports whether field is the id of a center position
+// that isSectorID doesn't take because it has no digit, such as Toronto's
+// OKF. A TRACON or tower position spelled the same way is not a sector.
+func isLetterSectorID(ep *Scope, ctx *scope.Context, field string) bool {
+	ctrl, err := ep.lookupControllerForID(ctx, field)
+	return err == nil && ctrl != nil && ctrl.ERAMFacility
+}
+
 func (h *sectorIDParser) GoType() reflect.Type { return reflect.TypeFor[string]() }
 func (h *sectorIDParser) AcceptsClick() bool   { return false }
 
@@ -459,7 +469,7 @@ func (l *sectorIDListParser) Parse(ep *Scope, ctx *scope.Context, input *Command
 	var sectors []string
 	for {
 		field, rest := util.CutAtSpace(strings.TrimLeft(text, " "))
-		if !isSectorID(field) || trackFromFLID(ctx, field) != nil {
+		if !(isSectorID(field) || isLetterSectorID(ep, ctx, field)) || trackFromFLID(ctx, field) != nil {
 			return sectors, text, len(sectors) > 0, nil
 		}
 		sectors = append(sectors, field)
