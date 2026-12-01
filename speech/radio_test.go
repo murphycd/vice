@@ -283,6 +283,8 @@ func TestFlightNumberSpoken(t *testing.T) {
 		"2000": "two thousand",
 		"2500": "25 hundred",
 		"3015": "30 15",
+		// Military serial numbers are said digit by digit (2-4-20a.6).
+		"61234": "six one two three four",
 	} {
 		if got := sayFlightNumber(id); got != want {
 			t.Errorf("%s: spoken as %q, want %q", id, got, want)
