@@ -556,6 +556,8 @@ func (ep *Scope) getDatablock(ctx *scope.Context, trk sim.Track, dbType Databloc
 			dbWriteText(db.fieldE[:], gsText, color, false)
 		} else if special {
 			dbWriteText(db.fieldE[:], specialText, color, blink)
+		} else if showNeighborHandoffID(ctx, trk, state) {
+			dbWriteText(db.fieldE[:], "H"+state.NeighborHandoffID, color, true)
 		} else if trk.FlightPlan.HandoffController != "" {
 			var controller string
 			if ctrl := ctx.GetResolvedController(trk.FlightPlan.HandoffController); ctrl != nil {
@@ -1069,4 +1071,18 @@ func (ep *Scope) quickLooked(ctx *scope.Context, fp *sim.FlightPlan) bool {
 // (5.1.5.8).
 func (ep *Scope) trackDatablockColor(ctx *scope.Context, trk sim.Track) renderer.RGB {
 	return (ep.datablockBrightness(ctx, trk) + ep.dwellBrightness(trk)).ScaleRGB(colors.yellow)
+}
+
+// showNeighborHandoffID reports whether Field E shows the id of the
+// neighbor the track was just handed to as a whole: for a moment, while the
+// handoff is on its way or with one of the neighbor's positions.
+func showNeighborHandoffID(ctx *scope.Context, trk sim.Track, state *TrackState) bool {
+	if !ctx.InterpolatedSimTime.Before(state.NeighborHandoffEndTime) {
+		return false
+	}
+	if hc := trk.FlightPlan.HandoffController; hc != "" {
+		ctrl := ctx.GetResolvedController(hc)
+		return ctrl != nil && ctrl.FacilityIdentifier == state.NeighborHandoffID
+	}
+	return !state.NeighborHandoffSent
 }
