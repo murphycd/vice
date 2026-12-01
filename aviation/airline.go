@@ -379,6 +379,10 @@ func (a AirlineSpecifier) SampleAcTypeAndCallsign(db Database, r *rand.Rand, cur
 				cs.WriteByte(letters[r.Intn(len(letters))])
 			case 'x':
 				break loop
+			default:
+				// Anything else is written as is: "F@@@" gives Canadian
+				// registrations starting C-F.
+				cs.WriteRune(ch)
 			}
 		}
 		if _, ok := badCallsigns[cs.String()]; ok {
