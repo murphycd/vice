@@ -109,6 +109,9 @@ type FacilityAdaptation struct {
 	// that a track can be handed to as a whole; see NeighborHandoff. They
 	// also live on the ARTCC's configuration.
 	NeighborHandoffs map[string]*NeighborHandoff `json:"neighbor_handoffs,omitempty"`
+	// HandoffRelays have virtual controllers hand a track they take from a
+	// human straight back or on; see HandoffRelay.
+	HandoffRelays []HandoffRelay `json:"handoff_relays,omitempty"`
 
 	// Airpsace filters
 	Filters struct {
@@ -852,6 +855,11 @@ func (fa *FacilityAdaptation) Finalize(loc av.Locator, e *util.ErrorLogger) {
 			nh.finalize(loc, e)
 			e.Pop()
 		}
+	}
+	for i := range fa.HandoffRelays {
+		e.Push(fmt.Sprintf("handoff_relays[%d]", i))
+		fa.HandoffRelays[i].finalize(loc, e)
+		e.Pop()
 	}
 }
 

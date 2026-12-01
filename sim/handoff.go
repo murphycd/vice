@@ -167,7 +167,11 @@ func (s *Sim) handoffTrack(fp *FlightPlan, toTCP TCP) {
 	if fp.TypeOfFlight == av.FlightTypeDeparture && s.isVirtualController(resolvedFrom) && s.isVirtualController(resolvedTCP) {
 		if callsign, ok := s.callsignForACID(fp.ACID); ok {
 			// aircraft is a departure that will likely never talk to a human, send it on course (mainly so it climbs up to cruise)
-			s.enqueueDepartOnCourse(callsign)
+			// One a virtual controller relays while the pilot still talks
+			// to a human is the human's to instruct.
+			if !s.humanControlled(s.Aircraft[callsign]) {
+				s.enqueueDepartOnCourse(callsign)
+			}
 		} else {
 			// The handoff came before the track associated (departures tag
 			// up a few seconds after leaving the surface tracking filter);
@@ -814,6 +818,10 @@ func isNamedFix(wp av.Waypoint) bool {
 type Handoff struct {
 	AutoAcceptTime    Time
 	ReceivingFacility string // only for auto accept
+	// RelayTo is set for a track a virtual controller has accepted and
+	// hands straight on under the facility's handoff_relays: at
+	// AutoAcceptTime it hands the track to RelayTo.
+	RelayTo TCP
 }
 
 ///////////////////////////////////////////////////////////////////////////

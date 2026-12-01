@@ -121,7 +121,8 @@ import (
 // 109: Added Group and Index to HeldArrival
 // 110: speech recognition is rasr-parakeet-v1: renamed the Whisper fields of STTLogArgs and AircraftCommandsArgs, added STTLogArgs.RetryTranscript, removed ReportWhisperBenchmark
 // 111: FacilityAdaptation.NeighborHandoffs, HandoffID.ControlPositions and the HandoffTrackToNeighbor RPC
-const ViceSerializeVersion = 111
+// 112: FacilityAdaptation.HandoffRelays and Handoff.RelayTo
+const ViceSerializeVersion = 112
 
 const ViceServerAddress = "vice.pharr.org"
 const ViceServerPort = 8000 - 90 + ViceRPCVersion

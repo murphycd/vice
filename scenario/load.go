@@ -515,6 +515,7 @@ func Load(e *util.ErrorLogger, lg *log.Logger) *Tables {
 			}
 			path := facilityConfigPath(sg)
 			resolveNeighborHandoffs(sg, !neighborHandoffsChecked[path], e)
+			resolveHandoffRelays(sg, !neighborHandoffsChecked[path], e)
 			neighborHandoffsChecked[path] = true
 		}
 	}

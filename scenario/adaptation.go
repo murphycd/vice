@@ -508,6 +508,26 @@ func resolveNeighborHandoffs(sg *Group, report bool, e *util.ErrorLogger) {
 	}
 }
 
+// resolveHandoffRelays writes the controllers of the facility's
+// handoff_relays as ControlPositions has them, D1E as DDD1E, so the group
+// must have its neighbors' controllers. If report is set, it reports one
+// that isn't a position.
+func resolveHandoffRelays(sg *Group, report bool, e *util.ErrorLogger) {
+	relays := sg.FacilityConfig.FacilityAdaptation.HandoffRelays
+	for i := range relays {
+		if relays[i].Controller == "" {
+			continue // Reported with the facility config.
+		}
+		relays[i].Controller = sg.resolveController(relays[i].Controller)
+		if _, ok := sg.FacilityConfig.ControlPositions[relays[i].Controller]; !ok && report {
+			e.Push(sg.facility())
+			e.ErrorString(`handoff_relays[%d]: "controller" %q is not one of the "control_positions" or a neighbor's`,
+				i, relays[i].Controller)
+			e.Pop()
+		}
+	}
+}
+
 // validateCoordinationFixes checks that each coordination fix the host's
 // arts_coordination can hand this facility is one the facility can match.
 // Flight plans carry 3-character fix ids, so a fix that is neither an adapted

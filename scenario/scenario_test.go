@@ -155,6 +155,48 @@ func TestResolveNeighborHandoffs(t *testing.T) {
 	}
 }
 
+// TestResolveHandoffRelays verifies that the controllers of handoff_relays
+// are resolved to positions however they are written and that one that
+// isn't a position is reported once.
+func TestResolveHandoffRelays(t *testing.T) {
+	sg := &Group{TRACON: "ZOB"}
+	sg.FacilityConfig.HandoffIDs = []sim.HandoffID{{ID: "D21", StarsID: "DDD", SingleCharStarsID: "D"}}
+	sg.FacilityConfig.ControlPositions = map[sim.TCP]*av.Controller{
+		"70":    {Position: "70"},
+		"DDD1E": {FacilityIdentifier: "DDD", Position: "1E"},
+	}
+	sg.FacilityConfig.FacilityAdaptation.HandoffRelays = []sim.HandoffRelay{
+		{Controller: "D1E"}, {Controller: "DDD1E"}, {Controller: "70"}, {Controller: "9Z"},
+	}
+
+	var e util.ErrorLogger
+	resolveHandoffRelays(sg, true, &e)
+
+	var got []sim.TCP
+	for _, r := range sg.FacilityConfig.FacilityAdaptation.HandoffRelays {
+		got = append(got, r.Controller)
+	}
+	if want := []sim.TCP{"DDD1E", "DDD1E", "70", "9Z"}; !slices.Equal(got, want) {
+		t.Errorf("resolved to %v, want %v", got, want)
+	}
+	errs := slices.Collect(e.Errors())
+	if len(errs) != 1 {
+		t.Fatalf("got %d errors, want 1 for 9Z: %v", len(errs), errs)
+	}
+	for _, want := range []string{`"9Z"`, "ZOB", "handoff_relays[3]"} {
+		if !strings.Contains(errs[0], want) {
+			t.Errorf("error %q does not mention %q", errs[0], want)
+		}
+	}
+
+	// The other scenario groups of the facility don't report it again.
+	var e2 util.ErrorLogger
+	resolveHandoffRelays(sg, false, &e2)
+	if e2.HaveErrors() {
+		t.Errorf("reported again: %s", e2.String())
+	}
+}
+
 // TestNeighborOutsideFAAData verifies that a neighbor listing its positions
 // in handoff_ids, such as Toronto Centre, gets them added under its prefix
 // as center positions, and that neighbor_handoffs can name them.
