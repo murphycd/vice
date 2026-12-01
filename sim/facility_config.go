@@ -41,6 +41,11 @@ type HandoffID struct {
 	StarsID           string `json:"stars_id,omitempty"`
 	FieldEFormat      string `json:"field_e_format,omitempty"`
 	FieldELetter      string `json:"field_e_letter,omitempty"`
+
+	// ControlPositions are the positions of a neighbor outside the FAA's
+	// data, such as a Canadian center, which has no configuration of its
+	// own. Such a neighbor is named by a letter prefix, as a center is.
+	ControlPositions map[TCP]*av.Controller `json:"control_positions,omitempty"`
 }
 
 // Finalize validates the facility config right after JSON
@@ -151,6 +156,33 @@ func (fc *FacilityConfig) Finalize(configPath string, e *util.ErrorLogger) {
 		}
 
 		_, neighborIsARTCC := db.DB.ARTCCs[hid.ID]
+
+		if len(hid.ControlPositions) > 0 {
+			if neighborIsARTCC || db.DB.IsTRACON(hid.ID) || db.DB.IsATCT(hid.ID) {
+				e.ErrorString(`"control_positions" are only for a neighbor outside the FAA's data; %s's come from its own configuration`,
+					hid.ID)
+			} else {
+				neighborIsARTCC = true // named by a letter prefix, as a center is
+			}
+			for _, position := range util.SortedMapKeys(hid.ControlPositions) {
+				ctrl := hid.ControlPositions[position]
+				e.Push("Controller " + string(position))
+				if len(position) != 2 {
+					e.ErrorString("controller position must be 2 characters")
+				}
+				if ctrl == nil {
+					e.ErrorString("no controller given")
+				} else {
+					if ctrl.Frequency < 118000 || ctrl.Frequency > 138000 {
+						e.ErrorString("invalid frequency: %6.3f", float32(ctrl.Frequency)/1000)
+					}
+					if ctrl.RadioName == "" {
+						e.ErrorString(`no "radio_name" specified`)
+					}
+				}
+				e.Pop()
+			}
+		}
 
 		if neighborIsARTCC {
 			// ARTCC neighbors always use a letter prefix.
