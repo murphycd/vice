@@ -441,6 +441,7 @@ func Load(e *util.ErrorLogger, lg *log.Logger) *Tables {
 	// Every scenario group for a facility resolves the same coordination
 	// against the same adaptation, so its fixes are checked once.
 	coordinationChecked := make(map[string]bool)
+	neighborHandoffsChecked := make(map[string]bool)
 	for _, tracon := range scenarioGroups {
 		for name, sg := range tracon {
 			fc := configs.load(resourcesFS, facilityConfigPath(sg), e)
@@ -497,6 +498,9 @@ func Load(e *util.ErrorLogger, lg *log.Logger) *Tables {
 				neighbor := string(neighborFac.ID)
 				loadNeighborControllers(configs, resourcesFS, sg, neighbor, fc.HandoffIDs, e)
 			}
+			path := facilityConfigPath(sg)
+			resolveNeighborHandoffs(sg, !neighborHandoffsChecked[path], e)
+			neighborHandoffsChecked[path] = true
 		}
 	}
 

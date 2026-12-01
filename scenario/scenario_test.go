@@ -88,6 +88,73 @@ func TestValidateCoordinationFixes(t *testing.T) {
 	}
 }
 
+// TestResolveNeighborHandoffs verifies that the receiving controllers of
+// neighbor_handoffs are resolved to the neighbor's positions however they
+// are written and that one the neighbor doesn't have is reported once.
+func TestResolveNeighborHandoffs(t *testing.T) {
+	sg := &Group{TRACON: "ZOB"}
+	sg.FacilityConfig.HandoffIDs = []sim.HandoffID{
+		{ID: "D21", StarsID: "DDD", SingleCharStarsID: "D"},
+		{ID: "CLE", StarsID: "CCC", SingleCharStarsID: "C"},
+		{ID: "ZAU", Prefix: "G"},
+	}
+	sg.FacilityConfig.ControlPositions = map[sim.TCP]*av.Controller{
+		"1F":    {Position: "1F"}, // one of ZOB's own, not D21's
+		"DDD1F": {FacilityIdentifier: "DDD", Position: "1F"},
+		"DDD1P": {FacilityIdentifier: "DDD", Position: "1P"},
+		"CCC2B": {FacilityIdentifier: "CCC", Position: "2B"},
+		"G25":   {FacilityIdentifier: "G", Position: "25"},
+	}
+	stratum := func(tcp sim.TCP) sim.NeighborHandoffStratum {
+		return sim.NeighborHandoffStratum{ReceivingController: tcp}
+	}
+	sg.FacilityConfig.FacilityAdaptation.NeighborHandoffs = map[string]*sim.NeighborHandoff{
+		"D21": {
+			Fixes: []sim.NeighborHandoffFix{{Fix: "TPGUN", ReceivingController: "1F"}},
+			Areas: []sim.NeighborHandoffArea{{Strata: []sim.NeighborHandoffStratum{
+				stratum("D1P"), stratum("DDD1F"), stratum("2B"), stratum("C2B"), stratum("9Z")}}},
+		},
+		"ZAU": {Areas: []sim.NeighborHandoffArea{{Strata: []sim.NeighborHandoffStratum{
+			stratum("25"), stratum("G25")}}}},
+	}
+
+	var e util.ErrorLogger
+	resolveNeighborHandoffs(sg, true, &e)
+
+	d21 := sg.FacilityConfig.FacilityAdaptation.NeighborHandoffs["D21"]
+	zau := sg.FacilityConfig.FacilityAdaptation.NeighborHandoffs["ZAU"]
+	var got []sim.TCP
+	got = append(got, d21.Fixes[0].ReceivingController)
+	for _, st := range d21.Areas[0].Strata {
+		got = append(got, st.ReceivingController)
+	}
+	for _, st := range zau.Areas[0].Strata {
+		got = append(got, st.ReceivingController)
+	}
+	if want := []sim.TCP{"DDD1F", "DDD1P", "DDD1F", "2B", "C2B", "9Z", "G25", "G25"}; !slices.Equal(got, want) {
+		t.Errorf("resolved to %v, want %v", got, want)
+	}
+
+	errs := slices.Collect(e.Errors())
+	if len(errs) != 3 {
+		t.Fatalf("got %d errors, want 3 (2B, C2B and 9Z): %v", len(errs), errs)
+	}
+	for i, tcp := range []string{"2B", "C2B", "9Z"} {
+		for _, want := range []string{`"` + tcp + `"`, "ZOB", "neighbor_handoffs[D21]"} {
+			if !strings.Contains(errs[i], want) {
+				t.Errorf("error %q does not mention %q", errs[i], want)
+			}
+		}
+	}
+
+	// The other scenario groups of the facility don't report it again.
+	var e2 util.ErrorLogger
+	resolveNeighborHandoffs(sg, false, &e2)
+	if e2.HaveErrors() {
+		t.Errorf("reported again: %s", e2.String())
+	}
+}
+
 // TestAirportFiltersCoverTheField verifies that the default airport filter
 // regions include an aircraft on the ground at the airport, including at
 // fields at or below sea level.
