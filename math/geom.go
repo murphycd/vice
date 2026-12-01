@@ -355,6 +355,58 @@ func IntersectPolylines(a, b []Point2LL) []SegmentCrossing {
 	return crossings
 }
 
+// FirstPolygonEntered returns the index of the first of polys that the path
+// enters, following it from its first point: the polygon that point is in,
+// or else the first one the path goes into across its boundary. A path that
+// only touches a boundary doesn't enter there, and where polygons share the
+// boundary crossed, it enters the one beyond. It returns -1 if the path
+// enters none of them.
+func FirstPolygonEntered(path []Point2LL, polys [][]Point2LL) int {
+	if len(path) == 0 {
+		return -1
+	}
+	in := func(p Point2LL) int {
+		return slices.IndexFunc(polys, func(poly []Point2LL) bool { return PointInPolygon2LL(p, poly) })
+	}
+	if i := in(path[0]); i != -1 {
+		return i
+	}
+
+	var crossings []SegmentCrossing
+	for _, poly := range polys {
+		if len(poly) >= 3 {
+			crossings = append(crossings, IntersectPolylines(path, append(slices.Clone(poly), poly[0]))...)
+		}
+	}
+	slices.SortFunc(crossings, func(a, b SegmentCrossing) int { return cmp.Compare(a.TA, b.TA) })
+
+	// The path enters where a point just past a crossing is in a polygon.
+	for _, c := range crossings {
+		if p, ok := pointAlongPath(path, c.TA, 0.01); ok {
+			if i := in(p); i != -1 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// pointAlongPath returns the point dist nm along the path past the point at
+// t, a segment index plus the fraction along that segment. It returns false
+// if the path ends first.
+func pointAlongPath(path []Point2LL, t float32, dist float32) (Point2LL, bool) {
+	for seg := max(int(t), 0); seg < len(path)-1; seg++ {
+		frac := max(t-float32(seg), 0)
+		d := NMDistance2LL(path[seg], path[seg+1])
+		if left := (1 - frac) * d; left > dist {
+			return Lerp2f(frac+dist/d, path[seg], path[seg+1]), true
+		} else {
+			dist -= left
+		}
+	}
+	return Point2LL{}, false
+}
+
 // RayRayMinimumDistance takes two rays p0+d0*t and p1+d1*t and returns the
 // value of t where their distance is minimized.
 func RayRayMinimumDistance(p0, d0, p1, d1 [2]float32) float32 {

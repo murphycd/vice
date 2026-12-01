@@ -198,6 +198,39 @@ func TestSegmentIntersectsPolygonEdges2LL(t *testing.T) {
 	}
 }
 
+func TestFirstPolygonEntered(t *testing.T) {
+	box := func(lon0, lat0, lon1, lat1 float32) []Point2LL {
+		return []Point2LL{{lon0, lat0}, {lon1, lat0}, {lon1, lat1}, {lon0, lat1}}
+	}
+	// West and east share the edge at longitude -83; far is apart.
+	polys := [][]Point2LL{box(-84, 42, -83, 43), box(-83, 42, -82, 43), box(-80, 42, -79, 43)}
+
+	for _, tc := range []struct {
+		name string
+		path []Point2LL
+		want int
+	}{
+		{"starts inside", []Point2LL{{-82.5, 42.5}, {-79.5, 42.5}}, 1},
+		{"enters from the north", []Point2LL{{-83.5, 43.5}, {-83.5, 42.5}}, 0},
+		{"first crossing on a later segment", []Point2LL{{-85, 43.5}, {-81, 43.5}, {-81, 42.5}, {-83.5, 42.5}}, 1},
+		{"through the shared edge into the one beyond", []Point2LL{{-83, 43.5}, {-82.9, 42.5}}, 1},
+		{"along the shared edge", []Point2LL{{-83, 43.5}, {-83, 42.5}}, 1},
+		{"misses all", []Point2LL{{-85, 41}, {-78, 41}}, -1},
+		{"a single point outside", []Point2LL{{-85, 41}}, -1},
+		{"no path", nil, -1},
+		{"far one only", []Point2LL{{-81, 41.5}, {-79.5, 42.5}}, 2},
+		{"a zero-length segment first", []Point2LL{{-85, 42.5}, {-85, 42.5}, {-83.5, 42.5}}, 0},
+		{"through a shared corner at a waypoint", []Point2LL{{-82.5, 41.5}, {-83, 42}, {-83.5, 42.5}}, 0},
+		{"to a shared edge at a waypoint, then back", []Point2LL{{-83, 41.5}, {-83, 42}, {-83.5, 41.5}}, -1},
+		{"touching a corner at a waypoint, then into another", []Point2LL{{-84.5, 41.5}, {-84, 42}, {-84.5, 41.5}, {-79.5, 41.5}, {-79.5, 42.5}}, 2},
+		{"ending on a boundary", []Point2LL{{-83.5, 41.5}, {-83.5, 42}}, -1},
+	} {
+		if got := FirstPolygonEntered(tc.path, polys); got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestPointSegmentDistance(t *testing.T) {
 	refSampled := func(p, v, w [2]float32) float32 {
 		const n = 16384
