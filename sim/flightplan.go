@@ -1005,6 +1005,23 @@ func (s *Sim) AssociateFlightPlan(tcw TCW, callsign av.ADSBCallsign, spec Flight
 			fp := s.STARSComputer.takeFlightPlanByACID(spec.ACID.Get())
 			fp.OwningTCW = s.tcwForPosition(fp.TrackingController)
 
+			// ERAM addresses a flight by its CID, so a flight plan an ERAM
+			// sector associates gets one, and the sector has the track as if
+			// it had accepted a handoff. STARS plans get no CID here, which
+			// leaves its random numbers as they were.
+			if s.tcwIsERAM(tcw) {
+				if s.CIDAllocator != nil && fp.CID == "" {
+					if cid, err := s.CIDAllocator.Allocate(s.Rand); err == nil {
+						fp.CID = cid
+					} else {
+						s.lg.Warnf("%s: %v", fp.ACID, err)
+					}
+				}
+				if s.State.IsLocalController(fp.TrackingController) {
+					fp.LastLocalController = fp.TrackingController
+				}
+			}
+
 			ac.AssociateFlightPlan(fp)
 
 			// Create a flight strip if one doesn't already exist.
