@@ -1152,7 +1152,7 @@ func GetCallsignSpoken(callsign string, cwtCategory string) string {
 	tel := db.DB.Callsigns[prefix]
 
 	// Build result with spoken flight number
-	result := strings.TrimSpace(tel + " " + sayFlightNumber(fnum) + suffix.String())
+	result := strings.TrimSpace(tel + " " + sayFlightNumber(fnum, db.DB.Airlines[prefix].Military) + suffix.String())
 
 	// Add heavy/super suffix
 	if cwtCategory == "A" {
@@ -1481,18 +1481,19 @@ func (CallsignSnippetFormatter) Spoken(r *rand.Rand, arg any) (string, error) {
 		tel = ""
 	}
 
-	return strings.TrimSpace(tel + " " + sayFlightNumber(fnum) + suffix.String()), nil
+	return strings.TrimSpace(tel + " " + sayFlightNumber(fnum, db.DB.Airlines[icao].Military) + suffix.String()), nil
 }
 
-func sayFlightNumber(id string) string {
+// sayFlightNumber says a flight number as 7110.65 2-4-20, Aircraft
+// Identification has it said. An airline flight number is said in group
+// form. A military one, the five digits of a military serial number and a
+// number with a leading zero are said one digit at a time, as in 2-4-17,
+// Numbers Usage.
+func sayFlightNumber(id string, military bool) string {
 	if len(id) == 0 {
 		return ""
 	}
-	if id[0] != '0' && len(id) < 5 {
-		// No leading zeros, just do regular group form. Five digits are
-		// the last of a military serial number and are said as separate
-		// digits per 7110.65 2-4-20 Aircraft Identification and 2-4-17a
-		// Numbers Usage.
+	if !military && id[0] != '0' && len(id) < 5 {
 		n, _ := strconv.Atoi(id)
 		return groupForm(n)
 	} else {
