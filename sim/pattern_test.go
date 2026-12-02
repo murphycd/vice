@@ -302,3 +302,28 @@ func TestPatternEntryReachesRunway(t *testing.T) {
 		})
 	}
 }
+
+// Pattern aircraft at an airport with "beacon_codes" squawk its codes, each
+// one a different code, and 1200 once they are all in use.
+func TestPatternAircraftSquawkAirportCodes(t *testing.T) {
+	s := makeVFRCodesSim(t, "5301-5303")
+	ps := &PatternState{}
+	s.PatternState["XTST"] = ps
+
+	var squawks []av.Squawk
+	for range 4 {
+		// Clear the pattern so that the next one can launch right away.
+		ps.Aircraft = nil
+		ps.NextSpawn = Time{}
+		n := len(s.Aircraft)
+		s.spawnPatternAircraft()
+		if len(s.Aircraft) != n+1 {
+			t.Fatalf("no pattern aircraft launched after %v", squawks)
+		}
+		cs := ps.Aircraft[0].ADSBCallsign
+		squawks = append(squawks, s.Aircraft[cs].Squawk)
+		// Move it off the runway so that it doesn't hold up the next.
+		s.Aircraft[cs].Nav.Waypoints = nil
+	}
+	checkVFRCodes(t, squawks)
+}
