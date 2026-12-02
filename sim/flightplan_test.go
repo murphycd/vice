@@ -6,6 +6,7 @@ package sim
 
 import (
 	"testing"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 )
@@ -208,5 +209,139 @@ func TestAssociateFlightPlanAppliesSpecOnce(t *testing.T) {
 	}
 	if len(assigned) != 1 || assigned[0] != fp.AssignedSquawk {
 		t.Errorf("codes taken from the pool: %v, want only the flight plan's %s", assigned, fp.AssignedSquawk)
+	}
+}
+
+// makeAssociateTestSim returns a sim whose TCW works position 125.0, an ERAM
+// sector if eram is set and a STARS position otherwise. Position 126.0 is
+// another of the same kind.
+func makeAssociateTestSim(eram bool) *Sim {
+	s := NewTestSim(testLogger())
+	s.STARSComputer = makeSTARSComputer("TEST")
+	s.LocalCodePool = av.MakeLocalSquawkCodePool(av.LocalSquawkCodePoolSpecifier{})
+	s.ERAMComputer = &ERAMComputer{SquawkCodePool: av.MakeEnrouteSquawkCodePool(s.LocalCodePool)}
+	s.CIDAllocator = NewCIDAllocator()
+	s.State.Controllers = map[ControlPosition]*av.Controller{
+		"125.0": {Position: "125.0", ERAMFacility: eram},
+		"126.0": {Position: "126.0", ERAMFacility: eram},
+	}
+	return s
+}
+
+// addTestVFR adds a VFR squawking 1200 with no flight plan.
+func addTestVFR(s *Sim, callsign av.ADSBCallsign) *Aircraft {
+	ac := MakeTestAircraft(callsign, "13L")
+	ac.FlightRules = av.FlightRulesVFR
+	ac.Squawk = 0o1200
+	s.Aircraft[ac.ADSBCallsign] = ac
+	return ac
+}
+
+// startTrackSpec is the flight plan an ERAM QT entry associates with a
+// target: VFR, with no beacon code, tracked by the user.
+func startTrackSpec(acid ACID) FlightPlanSpecifier {
+	var spec FlightPlanSpecifier
+	spec.ACID.Set(acid)
+	spec.Rules.Set(av.FlightRulesVFR)
+	spec.PlanType.Set(RemoteEnroute)
+	spec.ImplicitSquawkAssignment.Set(0)
+	spec.TrackingController.Set("125.0")
+	spec.AssignedAltitude.Set(0)
+	spec.AssignedAltitudeQualifier.Set(VFRAltitude)
+	return spec
+}
+
+// An ERAM sector can't give a target an aircraft ID that a track or an
+// unassociated flight plan already has, nor associate a target that has a
+// track.
+func TestAssociateFlightPlanRefusesACIDInUse(t *testing.T) {
+	s := makeAssociateTestSim(true)
+	tracked := addTestVFR(s, "N111AA")
+	tracked.AssociateFlightPlan(&FlightPlan{ACID: "N256RC", TrackingController: "126.0", OwningTCW: "126.0"})
+	if _, err := s.STARSComputer.CreateFlightPlan(FlightPlan{ACID: "N222BB"}); err != nil {
+		t.Fatal(err)
+	}
+	ac := addTestVFR(s, "N256RC")
+
+	for _, tc := range []struct {
+		callsign av.ADSBCallsign
+		acid     ACID
+		want     error
+	}{
+		{"N256RC", "N256RC", ErrDuplicateACID},              // a track has the ID
+		{"N256RC", "N222BB", ErrDuplicateACID},              // a flight plan waiting for a track has it
+		{"N111AA", "N333CC", av.ErrOtherControllerHasTrack}, // the target has a track
+	} {
+		if err := s.AssociateFlightPlan("TEST", tc.callsign, startTrackSpec(tc.acid)); err != tc.want {
+			t.Errorf("%s as %s: got %v, want %v", tc.callsign, tc.acid, err, tc.want)
+		}
+	}
+	if ac.IsAssociated() {
+		t.Errorf("N256RC was associated as %s", ac.FlightPlan.ACID)
+	}
+}
+
+// cidAllocated reports whether the allocator has given out cid.
+func cidAllocated(a *CIDAllocator, cid string) bool {
+	for _, set := range a.Sets {
+		if i, ok := set.index(cid); ok {
+			return set.Free[i/64]&(1<<(i%64)) == 0
+		}
+	}
+	return false
+}
+
+// A flight plan an ERAM sector associates gets a CID, which ERAM addresses
+// flights by, and the sector has the track as if it had accepted a handoff.
+// The CID is freed once the dropped flight plan is deleted. A flight plan a
+// STARS position associates gets no CID.
+func TestAssociateFlightPlanGivesERAMCID(t *testing.T) {
+	s := makeAssociateTestSim(true)
+	ac := addTestVFR(s, "N256RC")
+	if err := s.AssociateFlightPlan("TEST", ac.ADSBCallsign, startTrackSpec("N256RC")); err != nil {
+		t.Fatalf("AssociateFlightPlan: %v", err)
+	}
+
+	fp := ac.FlightPlan
+	cid := fp.CID
+	if cid == "" || !cidAllocated(s.CIDAllocator, cid) {
+		t.Errorf("got CID %q, want one the allocator has given out", cid)
+	}
+	if fp.AssignedSquawk != 0 || fp.Rules != av.FlightRulesVFR || fp.PlanType != RemoteEnroute ||
+		fp.AssignedAltitudeQualifier != VFRAltitude || !fp.DisableMSAW || !fp.ManuallyCreated {
+		t.Errorf("got code %s, rules %v, plan type %v, altitude %v, MSAW disabled %v, manually created %v; "+
+			"want 0000, VFR, remote enroute, VFR, true, true", fp.AssignedSquawk, fp.Rules, fp.PlanType,
+			fp.AssignedAltitudeQualifier, fp.DisableMSAW, fp.ManuallyCreated)
+	}
+	if fp.TrackingController != "125.0" || fp.LastLocalController != "125.0" || fp.OwningTCW != "TEST" {
+		t.Errorf("got tracking controller %q, last local controller %q, owner %q; want 125.0, 125.0, TEST",
+			fp.TrackingController, fp.LastLocalController, fp.OwningTCW)
+	}
+
+	// With no code in the flight plan it can't be handed off while the
+	// aircraft squawks 1200.
+	if err := s.HandoffTrack("TEST", "N256RC", "126.0"); err != ErrBeaconMismatch {
+		t.Errorf("handoff on 1200: got %v, want %v", err, ErrBeaconMismatch)
+	}
+
+	if err := s.DeleteFlightPlan("TEST", "N256RC"); err != nil {
+		t.Fatalf("DeleteFlightPlan: %v", err)
+	}
+	if !cidAllocated(s.CIDAllocator, cid) {
+		t.Errorf("CID %s was freed when the track was dropped, before the flight plan was deleted", cid)
+	}
+	s.State.SimTime = s.State.SimTime.Add(4*time.Minute + time.Second)
+	s.STARSComputer.Update(s)
+	if cidAllocated(s.CIDAllocator, cid) {
+		t.Errorf("CID %s was not freed when the flight plan was deleted", cid)
+	}
+
+	stars := makeAssociateTestSim(false)
+	ac = addTestVFR(stars, "N256RC")
+	if err := stars.AssociateFlightPlan("TEST", ac.ADSBCallsign, startTrackSpec("N256RC")); err != nil {
+		t.Fatalf("STARS AssociateFlightPlan: %v", err)
+	}
+	if fp := ac.FlightPlan; fp.CID != "" || fp.LastLocalController != "" {
+		t.Errorf("STARS: got CID %q and last local controller %q, want neither", fp.CID, fp.LastLocalController)
 	}
 }

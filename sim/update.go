@@ -65,6 +65,12 @@ func (s *Sim) isTRACONController(pos ControlPosition) bool {
 	return ok && !ctrl.ERAMFacility
 }
 
+// tcwIsERAM reports whether the TCW's primary position is an ERAM sector.
+func (s *Sim) tcwIsERAM(tcw TCW) bool {
+	ctrl, ok := s.State.Controllers[s.State.PrimaryPositionForTCW(tcw)]
+	return ok && ctrl.ERAMFacility
+}
+
 // areaForTCP returns the TRACON area a control position belongs to, or "" if
 // it has none.
 func (s *Sim) areaForTCP(tcp TCP) string {

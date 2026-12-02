@@ -980,6 +980,13 @@ func (s *Sim) AssociateFlightPlan(tcw TCW, callsign av.ADSBCallsign, spec Flight
 			if s.STARSComputer.lookupFlightPlanByACID(spec.ACID.Get()) != nil {
 				return ErrDuplicateACID
 			}
+			// In ERAM an aircraft ID names one flight, so one that a track
+			// already has is refused as well. STARS does not check this
+			// either but is left as it is.
+			if s.tcwIsERAM(tcw) && util.SeqContainsFunc(maps.Values(s.Aircraft),
+				func(ac2 *Aircraft) bool { return ac2.IsAssociated() && ac2.FlightPlan.ACID == spec.ACID.Get() }) {
+				return ErrDuplicateACID
+			}
 
 			fp, err := spec.GetFlightPlan(s.LocalCodePool, s.ERAMComputer.SquawkCodePool, s.Rand)
 			if err != nil {
@@ -997,6 +1004,23 @@ func (s *Sim) AssociateFlightPlan(tcw TCW, callsign av.ADSBCallsign, spec Flight
 			// draw a second beacon code from a pool.
 			fp := s.STARSComputer.takeFlightPlanByACID(spec.ACID.Get())
 			fp.OwningTCW = s.tcwForPosition(fp.TrackingController)
+
+			// ERAM addresses a flight by its CID, so a flight plan an ERAM
+			// sector associates gets one, and the sector has the track as if
+			// it had accepted a handoff. STARS plans get no CID here, which
+			// leaves its random numbers as they were.
+			if s.tcwIsERAM(tcw) {
+				if s.CIDAllocator != nil && fp.CID == "" {
+					if cid, err := s.CIDAllocator.Allocate(s.Rand); err == nil {
+						fp.CID = cid
+					} else {
+						s.lg.Warnf("%s: %v", fp.ACID, err)
+					}
+				}
+				if s.State.IsLocalController(fp.TrackingController) {
+					fp.LastLocalController = fp.TrackingController
+				}
+			}
 
 			ac.AssociateFlightPlan(fp)
 

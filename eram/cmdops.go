@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
@@ -37,6 +38,11 @@ func registerOpsCommands() {
 	registerCommand("QZ [ALT_BLOCK] [TRACK]", handleAssignedAltitudeBlock)
 	// QZ VFR, VFR/[ALT], OTP, or OTP/[ALT] [TRACK]: Set VFR or VFR-on-top altitude
 	registerCommand("QZ [ALT_VFR] [TRACK]", handleAssignedVFRAltitude)
+
+	// QT - Start track
+	// QT [TRACK] [FIELD]: start a track on a target with no flight plan, the
+	// target picked and then the aircraft ID typed
+	registerCommand("QT [TRACK] [FIELD]", handleStartTrack)
 
 	// QX - Drop track
 	// QX [TRACK]
@@ -384,6 +390,54 @@ func handleDropTrack(ep *Scope, ctx *scope.Context, trk *sim.Track) (CommandStat
 	return CommandStatus{
 		feedbackArea: []string{"ACCEPT", "DROP TRACK", string(trk.ADSBCallsign) + "/" + trk.FlightPlan.CID},
 	}, nil
+}
+
+///////////////////////////////////////////////////////////////////////////
+// QT - Start Track Handler
+
+// handleStartTrack starts a track on a target that has no flight plan, as
+// for a VFR that calls with no flight plan. The sim gives the new flight a
+// CID, which the feedback shows once the track has started.
+func handleStartTrack(ep *Scope, ctx *scope.Context, trk *sim.Track, acid string) error {
+	spec, err := startTrackSpec(ctx, trk, acid)
+	if err != nil {
+		return err
+	}
+
+	ctx.Client.AssociateFlightPlan(trk.ADSBCallsign, spec, func(err error) {
+		if err != nil {
+			ep.displayError(err, ctx)
+		} else if trk, ok := ctx.Client.State.GetTrackByACID(spec.ACID.Get()); ok {
+			ep.feedbackArea.Success("ACCEPT\nSTART TRACK\n" + string(trk.FlightPlan.ACID) + "/" + trk.FlightPlan.CID)
+		}
+	})
+	return nil
+}
+
+// startTrackSpec returns the flight plan QT associates with the target: a
+// VFR flight with only its aircraft ID, tracked by the user's sector, with
+// no beacon code and a VFR assigned altitude. The target must have no track
+// and the aircraft ID must be one no flight has.
+func startTrackSpec(ctx *scope.Context, trk *sim.Track, acid string) (sim.FlightPlanSpecifier, error) {
+	var spec sim.FlightPlanSpecifier
+	if trk.IsAssociated() {
+		return spec, ErrIllegalUserAction
+	}
+	if len(acid) > 7 || !sim.IsValidACID(acid) || ctx.Client.State.GetFlightPlanForACID(sim.ACID(acid)) != nil {
+		return spec, ErrIllegalACID
+	}
+
+	spec.ACID.Set(sim.ACID(acid))
+	spec.Rules.Set(av.FlightRulesVFR)
+	// As for ERAM's other flight plans, since a center can't hand off a
+	// non enroute one
+	spec.PlanType.Set(sim.RemoteEnroute)
+	// No code yet, since the track is paired with the target directly
+	spec.ImplicitSquawkAssignment.Set(0)
+	spec.TrackingController.Set(ctx.UserPrimaryPosition())
+	// Line 2 of the data block shows VFR and the Mode C, as after QZ VFR
+	altitudeEntry{qualifier: sim.VFRAltitude}.setAssigned(&spec)
+	return spec, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////

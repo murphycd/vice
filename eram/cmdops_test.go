@@ -5,6 +5,7 @@
 package eram
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -222,6 +223,68 @@ func TestDropTrackOfAnotherSector(t *testing.T) {
 	_, err, _ := h.ep.tryExecuteUserCommand(h.ctx, "QX AAL123", nil, nil)
 	if want := "SECTOR 2B HAS CONTROL\nDROP TRACK AAL123"; err == nil || err.Error() != want {
 		t.Errorf("QX AAL123: got error %v, want %q", err, want)
+	}
+}
+
+// QT gives a target with no flight plan a VFR one with the aircraft ID
+// typed, no beacon code and a VFR assigned altitude, tracked by the user.
+func TestStartTrackSpec(t *testing.T) {
+	h := makeTrackTestHarness()
+	trk := &sim.Track{RadarTrack: av.RadarTrack{ADSBCallsign: "N256RC", Squawk: 0o1200,
+		Mode: av.TransponderModeAltitude, TransponderAltitude: 5500}}
+	h.addTrack(trk)
+
+	spec, err := startTrackSpec(h.ctx, trk, "N256RC")
+	if err != nil {
+		t.Fatalf("startTrackSpec: %v", err)
+	}
+	var want sim.FlightPlanSpecifier
+	want.ACID.Set("N256RC")
+	want.Rules.Set(av.FlightRulesVFR)
+	want.PlanType.Set(sim.RemoteEnroute)
+	want.ImplicitSquawkAssignment.Set(0)
+	want.TrackingController.Set("1A")
+	want.AssignedAltitude.Set(0)
+	want.AssignedAltitudeQualifier.Set(sim.VFRAltitude)
+	if !reflect.DeepEqual(spec, want) {
+		t.Errorf("got %+v, want %+v", spec, want)
+	}
+}
+
+// QT takes a picked target that has no track and then an aircraft ID that
+// no flight has. With no target picked or no aircraft ID it is a format
+// error.
+func TestStartTrackRejects(t *testing.T) {
+	InitCommands()
+	h := makeTrackTestHarness()
+	h.addTrack(&sim.Track{RadarTrack: av.RadarTrack{ADSBCallsign: "N256RC", Squawk: 0o1200}})
+	h.addTrack(&sim.Track{
+		RadarTrack: av.RadarTrack{ADSBCallsign: "AAL123"},
+		FlightPlan: &sim.FlightPlan{ACID: "AAL123", CID: "123", TrackingController: "2B"},
+	})
+	h.ctx.Client.State.UnassociatedFlightPlans = []*sim.FlightPlan{{ACID: "N222BB"}}
+	h.frame(0)
+
+	for _, tc := range []struct {
+		pick av.ADSBCallsign // the target picked, if any
+		acid string          // typed after the pick
+		want error
+	}{
+		{"AAL123", "N256RC", ErrIllegalUserAction}, // the target has a track
+		{"N256RC", "2N56RC", ErrIllegalACID},       // not an aircraft ID
+		{"N256RC", "N256RCXY", ErrIllegalACID},     // too long
+		{"N256RC", "AAL123", ErrIllegalACID},       // a track has it
+		{"N256RC", "N222BB", ErrIllegalACID},       // a flight plan waiting for a track has it
+		{"", "N256RC", ErrCommandFormat},           // the pick is on no target
+		{"N256RC", "", ErrCommandFormat},           // no aircraft ID
+	} {
+		var input inputText
+		input.Set("QT")
+		input.AddLocation(math.Point2LL{-73, 40}, tc.pick)
+		input.AddBasic(tc.acid)
+		if _, err := h.ep.executeERAMCommand(h.ctx, input); err != tc.want {
+			t.Errorf("%q with a pick on %q: got error %v, want %v", input.String(), tc.pick, err, tc.want)
+		}
 	}
 }
 

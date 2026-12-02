@@ -8958,6 +8958,15 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
           <section class="docs-section" id="eram-tracks">
             <h2 class="section-heading">Managing Tracks</h2>
 
+            <h3 id="eram-start-track">Starting Tracks</h3>
+            <p>To start a track on a target that has no flight plan, such as a VFR that calls for flight following,
+              enter <code>QT</code>, slew the target, and enter the aircraft ID: <code>QT[SLEW] N256RC</code>. The
+              target is paired with a new VFR flight plan that you own, with a CID and no beacon code. Line 2 of the
+              FDB shows <code>VFR/</code> and the Mode C altitude. Without a beacon code, the track cannot be handed
+              off while the aircraft squawks 1200. <code>QT</code> is rejected with <code>ILLEGAL USER ACTION</code>
+              for a target that already has a track and with <code>ILL CID</code> for an aircraft ID that another
+              flight has.</p>
+
             <h3 id="eram-handoffs">Handoffs</h3>
             <p>To hand off a track, enter the receiving sector's ID and slew the track, or enter the sector ID, a
               space, and the aircraft's FLID. Handoffs may be made to other sectors in your ARTCC, to adjacent
@@ -9535,6 +9544,7 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
                 <tr><td><code>QP</code></td><td><a href="#eram-pointouts">Point outs</a>, <a href="#eram-fdb-requests">FDB requests</a>, and <a href="#eram-jrings">distance reference indicators</a></td></tr>
                 <tr><td><code>QQ</code>, <code>QZ</code></td><td><a href="#eram-altitudes">Altitudes</a></td></tr>
                 <tr><td><code>QS</code></td><td><a href="#eram-hsf">Heading, speed, and free text</a></td></tr>
+                <tr><td><code>QT</code></td><td><a href="#eram-start-track">Start a track</a></td></tr>
                 <tr><td><code>QU</code></td><td><a href="#eram-route-display">Route display</a> and <a href="#eram-routes">amendment</a></td></tr>
                 <tr><td><code>QX</code></td><td><a href="#eram-handoffs">Drop a track</a></td></tr>
                 <tr><td><code>SG</code></td><td><a href="#eram-conflict-alert">Conflict alert suppression groups</a></td></tr>
@@ -9548,8 +9558,8 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
           <section class="docs-section" id="eram-shortcuts">
             <h2 class="section-heading">Keyboard Shortcuts</h2>
             <p>Like the ERAM keyboard's function keys, these keys clear the preview area and enter the start of a
-              command, ready for the rest of it to be typed. <i>vice</i> does not implement <code>DM</code>,
-              <code>QT</code>, or <code>QR</code>.</p>
+              command, ready for the rest of it to be typed. <i>vice</i> does not implement <code>DM</code> or
+              <code>QR</code>.</p>
             <table class="table table-bordered syntax w-auto">
               <thead>
                 <tr>
@@ -9637,8 +9647,9 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
               <li><strong>Flight plans</strong>: <code>AM</code> altitude amendments, <code>DM</code> departure
                 messages, and the <code>QB</code> forms that request a discrete beacon code or modify the equipment
                 qualifier</li>
-              <li><strong>Tracks</strong>: <code>QT</code> starting a track, <code>QH F</code> freezing a data block,
-                and free, coast, and frozen tracks</li>
+              <li><strong>Tracks</strong>: the <code>QT</code> forms other than starting a track on a slewed target
+                that has no flight plan, <code>QH F</code> freezing a data block, and free, coast, and frozen
+                tracks</li>
               <li><strong>Altitudes</strong>: controller-entered reported altitudes (CERA), as in
                 <code>QQ R350</code></li>
               <li><strong>Command entry</strong>: <code>/OK</code> logic check overrides and the <code>/TT</code>
