@@ -210,3 +210,72 @@ func TestAssociateFlightPlanAppliesSpecOnce(t *testing.T) {
 		t.Errorf("codes taken from the pool: %v, want only the flight plan's %s", assigned, fp.AssignedSquawk)
 	}
 }
+
+// makeAssociateTestSim returns a sim whose TCW works position 125.0, an ERAM
+// sector if eram is set and a STARS position otherwise. Position 126.0 is
+// another of the same kind.
+func makeAssociateTestSim(eram bool) *Sim {
+	s := NewTestSim(testLogger())
+	s.STARSComputer = makeSTARSComputer("TEST")
+	s.LocalCodePool = av.MakeLocalSquawkCodePool(av.LocalSquawkCodePoolSpecifier{})
+	s.ERAMComputer = &ERAMComputer{SquawkCodePool: av.MakeEnrouteSquawkCodePool(s.LocalCodePool)}
+	s.CIDAllocator = NewCIDAllocator()
+	s.State.Controllers = map[ControlPosition]*av.Controller{
+		"125.0": {Position: "125.0", ERAMFacility: eram},
+		"126.0": {Position: "126.0", ERAMFacility: eram},
+	}
+	return s
+}
+
+// addTestVFR adds a VFR squawking 1200 with no flight plan.
+func addTestVFR(s *Sim, callsign av.ADSBCallsign) *Aircraft {
+	ac := MakeTestAircraft(callsign, "13L")
+	ac.FlightRules = av.FlightRulesVFR
+	ac.Squawk = 0o1200
+	s.Aircraft[ac.ADSBCallsign] = ac
+	return ac
+}
+
+// startTrackSpec is the flight plan an ERAM QT entry associates with a
+// target: VFR, with no beacon code, tracked by the user.
+func startTrackSpec(acid ACID) FlightPlanSpecifier {
+	var spec FlightPlanSpecifier
+	spec.ACID.Set(acid)
+	spec.Rules.Set(av.FlightRulesVFR)
+	spec.PlanType.Set(RemoteEnroute)
+	spec.ImplicitSquawkAssignment.Set(0)
+	spec.TrackingController.Set("125.0")
+	spec.AssignedAltitude.Set(0)
+	spec.AssignedAltitudeQualifier.Set(VFRAltitude)
+	return spec
+}
+
+// An ERAM sector can't give a target an aircraft ID that a track or an
+// unassociated flight plan already has, nor associate a target that has a
+// track.
+func TestAssociateFlightPlanRefusesACIDInUse(t *testing.T) {
+	s := makeAssociateTestSim(true)
+	tracked := addTestVFR(s, "N111AA")
+	tracked.AssociateFlightPlan(&FlightPlan{ACID: "N256RC", TrackingController: "126.0", OwningTCW: "126.0"})
+	if _, err := s.STARSComputer.CreateFlightPlan(FlightPlan{ACID: "N222BB"}); err != nil {
+		t.Fatal(err)
+	}
+	ac := addTestVFR(s, "N256RC")
+
+	for _, tc := range []struct {
+		callsign av.ADSBCallsign
+		acid     ACID
+		want     error
+	}{
+		{"N256RC", "N256RC", ErrDuplicateACID},              // a track has the ID
+		{"N256RC", "N222BB", ErrDuplicateACID},              // a flight plan waiting for a track has it
+		{"N111AA", "N333CC", av.ErrOtherControllerHasTrack}, // the target has a track
+	} {
+		if err := s.AssociateFlightPlan("TEST", tc.callsign, startTrackSpec(tc.acid)); err != tc.want {
+			t.Errorf("%s as %s: got %v, want %v", tc.callsign, tc.acid, err, tc.want)
+		}
+	}
+	if ac.IsAssociated() {
+		t.Errorf("N256RC was associated as %s", ac.FlightPlan.ACID)
+	}
+}

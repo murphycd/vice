@@ -980,6 +980,13 @@ func (s *Sim) AssociateFlightPlan(tcw TCW, callsign av.ADSBCallsign, spec Flight
 			if s.STARSComputer.lookupFlightPlanByACID(spec.ACID.Get()) != nil {
 				return ErrDuplicateACID
 			}
+			// In ERAM an aircraft ID names one flight, so one that a track
+			// already has is refused as well. STARS does not check this
+			// either but is left as it is.
+			if s.tcwIsERAM(tcw) && util.SeqContainsFunc(maps.Values(s.Aircraft),
+				func(ac2 *Aircraft) bool { return ac2.IsAssociated() && ac2.FlightPlan.ACID == spec.ACID.Get() }) {
+				return ErrDuplicateACID
+			}
 
 			fp, err := spec.GetFlightPlan(s.LocalCodePool, s.ERAMComputer.SquawkCodePool, s.Rand)
 			if err != nil {
