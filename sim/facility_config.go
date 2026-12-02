@@ -383,6 +383,9 @@ func (fc *FacilityConfig) validateSTARSAdaptation(e *util.ErrorLogger) {
 	if len(fa.NeighborHandoffs) > 0 {
 		e.ErrorString(`"neighbor_handoffs" are ERAM-only`)
 	}
+	if len(fa.HandoffRelays) > 0 {
+		e.ErrorString(`"handoff_relays" are ERAM-only`)
+	}
 
 	// Aircraft type classes, then the fix-pair configuration that references
 	// them.
@@ -744,6 +747,7 @@ func (fc *FacilityConfig) validateERAMAdaptation(e *util.ErrorLogger) {
 	enroute.Validate(fa.ArtsCoordination, fa.Restrictions, e)
 
 	fc.validateNeighborHandoffs(e)
+	fc.validateHandoffRelays(e)
 
 	for tcp, config := range fa.Positions {
 		e.Push(fmt.Sprintf("controllers[%s]", tcp))

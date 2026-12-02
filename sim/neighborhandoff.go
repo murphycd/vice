@@ -217,12 +217,7 @@ func (s *Sim) HandoffTrackToNeighbor(tcw TCW, acid ACID, neighbor string) error 
 // receivingController returns the controller the adaptation picks for the
 // flight and how it was picked, for the log.
 func (nh *NeighborHandoff) receivingController(fp *FlightPlan, ac *Aircraft) (TCP, string) {
-	// The fixes of the filed route and of the route the aircraft is
-	// cleared on, including one it hasn't started flying yet.
-	route := strings.FieldsFunc(fp.Route, func(r rune) bool { return r == ' ' || r == '.' })
-	for _, wp := range ac.Nav.AssignedWaypoints() {
-		route = append(route, wp.Fix)
-	}
+	route := flightRouteFixes(fp, ac)
 	alt := nh.altitude(fp)
 	for _, f := range nh.Fixes {
 		if slices.Contains(route, f.Fix) && f.holds(alt) {
@@ -235,6 +230,19 @@ func (nh *NeighborHandoff) receivingController(fp *FlightPlan, ac *Aircraft) (TC
 		return a.distance(alt) - b.distance(alt)
 	})
 	return st.ReceivingController, fmt.Sprintf("area %s at %d", area.Name, alt)
+}
+
+// flightRouteFixes returns the fixes of the flight's filed route and of the
+// route the aircraft is cleared on, including one it hasn't started flying
+// yet.
+func flightRouteFixes(fp *FlightPlan, ac *Aircraft) []string {
+	route := strings.FieldsFunc(fp.Route, func(r rune) bool { return r == ' ' || r == '.' })
+	if ac != nil {
+		for _, wp := range ac.Nav.AssignedWaypoints() {
+			route = append(route, wp.Fix)
+		}
+	}
+	return route
 }
 
 // altitude returns the flight's altitude for the strata in hundreds of

@@ -2219,6 +2219,74 @@
                         If unspecified, the default is 6000.</td>
                     </tr>
                     <tr>
+                      <td>"handoff_relays"</td>
+                      <td>Array of objects</td>
+                      <td><p>(<i>Optional</i>) Handoffs that a virtual controller hands straight on once it has
+                          accepted them from a human, while the pilot is still with the human. Handing a track
+                          back approves a point out: D21's 1E takes the handoff of a BRWNZ arrival that a ZOB
+                          sector descends through D21's airspace and hands it straight back, and the ZOB
+                          controller keeps the pilot. Handing it on to a neighbor is a flash through: ZOB's 70
+                          takes an arrival for Erie and hands it on to Buffalo, and the human switches the pilot
+                          to the new owner.</p>
+                        <p>The controller hands the track on a few seconds after accepting it, back to the
+                          position the handoff came from or on to the neighbor's position that its
+                          <a href="#fe-config-eram">"neighbor_handoffs"</a> pick for the flight. The first entry
+                          for the controller that matches the flight is used. A handoff from another virtual
+                          controller is not handed on, and neither is one to a position a human works. Each entry
+                          has the following members:</p>
+                      </td>
+                    </tr>
+                    <tr><td colspan="3">
+                        <details class="json-fields"><summary>"handoff_relays" members</summary>
+                          <table class="table">
+                            <thead>
+                              <tr><th>Element</th><th>Type</th><th>Description</th></tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <td>"controller"</td>
+                                <td>String</td>
+                                <td>The virtual controller that hands the track on: one of this facility's
+                                  positions, or a neighbor's written with the neighbor's id (<code>"70"</code>,
+                                  <code>"D1E"</code> or <code>"DDD1E"</code>).</td>
+                              </tr>
+                              <tr>
+                                <td>"fix"</td>
+                                <td>String</td>
+                                <td>(<i>Optional</i>) The name of a fix, in capitals. Only a flight whose filed
+                                  route, or the route it is cleared on, names the fix is handed on, as for the
+                                  "fixes" of "neighbor_handoffs".</td>
+                              </tr>
+                              <tr>
+                                <td>"arrival_airport"</td>
+                                <td>String</td>
+                                <td>(<i>Optional</i>) Only a flight landing at this airport is handed on (e.g.,
+                                  "KERI"). With neither this nor "fix", every flight the controller accepts from a
+                                  human is.</td>
+                              </tr>
+                              <tr>
+                                <td>"hand_back"</td>
+                                <td>Boolean</td>
+                                <td>Hand the track back to the position it came from.</td>
+                              </tr>
+                              <tr>
+                                <td>"hand_on_to"</td>
+                                <td>String</td>
+                                <td>Hand the track on to the neighbor with this <code>"id"</code> in
+                                  <a href="#fe-facility-config">"handoff_ids"</a>, which must have an entry in
+                                  "neighbor_handoffs" (e.g., "BUF"). Exactly one of "hand_back" and "hand_on_to"
+                                  is given.</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                          <p>For example, in ZOB's configuration, with Buffalo adapted in "neighbor_handoffs":</p>
+                          <pre>"handoff_relays": [
+    { "controller": "D1E", "fix": "BRWNZ", "hand_back": true },
+    { "controller": "70", "arrival_airport": "KERI", "hand_on_to": "BUF" }
+]</pre>
+                        </details>
+                    </td></tr>
+                    <tr>
                       <td>"neighbor_handoffs"</td>
                       <td>Object</td>
                       <td><p>(<i>Optional</i>) The airspace of neighboring facilities that a track can be

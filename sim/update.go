@@ -6,6 +6,7 @@ package sim
 
 import (
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -491,6 +492,8 @@ func (s *Sim) updateState() {
 
 	s.wxModel.Advance(s.State.SimTime.Time())
 
+	// Handoffs virtual controllers relay, added once the loop is done.
+	var relays map[ACID]Handoff
 	for acid, ho := range util.SortedMap(s.Handoffs) {
 		if !now.After(ho.AutoAcceptTime) && !s.prespawn {
 			continue
@@ -509,7 +512,9 @@ func (s *Sim) updateState() {
 			ac = s.Aircraft[av.ADSBCallsign(acid)]
 		}
 
-		if rh := fp.RedirectedHandoff; rh.RedirectedTo != "" && s.isVirtualController(rh.RedirectedTo) {
+		if ho.RelayTo != "" {
+			s.relayHandoff(fp, ho.RelayTo)
+		} else if rh := fp.RedirectedHandoff; rh.RedirectedTo != "" && s.isVirtualController(rh.RedirectedTo) {
 			// Automated accept of a redirected handoff
 			s.lg.Debug("automatic redirected handoff accept", slog.String("acid", string(fp.ACID)),
 				slog.String("from", string(rh.OriginalOwner)),
@@ -546,8 +551,16 @@ func (s *Sim) updateState() {
 					s.virtualControllerTransferComms(ac, TCP(previousTrackingController), TCP(newTrackingController))
 				}
 			}
+
+			if relay, ok := s.handoffRelay(fp, ac, previousTrackingController, newTrackingController); ok {
+				if relays == nil {
+					relays = make(map[ACID]Handoff)
+				}
+				relays[acid] = relay
+			}
 		}
 	}
+	maps.Copy(s.Handoffs, relays)
 
 	for fp := range s.flightPlans() {
 		if len(fp.PointOuts) == 0 {
