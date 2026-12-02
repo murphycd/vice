@@ -774,4 +774,34 @@ func TestSendRouteCoordinates(t *testing.T) {
 	if len(got) != 4 || !slices.Equal(got[:3], route[:3]) || math.NMDistance2LL(got[3], route[3]) > 0.05 {
 		t.Errorf("QU 2 drew %v, want ONE TWO THREE and the end at FOUR %v", got, route[3])
 	}
+
+	// With a filed true airspeed the line is timed by it, in calm air the
+	// same 4nm a minute, and not by the radar ground speed.
+	ac.FlightPlan.CruiseSpeed = 240
+	ac.Nav.FlightState.GS = 480
+	got = coords(2)
+	if len(got) != 4 || math.NMDistance2LL(got[3], route[3]) > 0.05 {
+		t.Errorf("QU 2 at a filed 240 knots drew %v, want the end at FOUR %v", got, route[3])
+	}
+}
+
+// TestWindGroundSpeed checks the ground speed along a course for winds
+// from ahead, behind and the side.
+func TestWindGroundSpeed(t *testing.T) {
+	knots := func(east, north float32) [2]float32 { return [2]float32{east / 3600, north / 3600} }
+	for _, c := range []struct {
+		course math.TrueHeading
+		wind   [2]float32
+		want   float32
+	}{
+		{90, knots(0, 0), 400},
+		{90, knots(50, 0), 450},  // a west wind is a tailwind eastbound
+		{270, knots(50, 0), 350}, // and a headwind westbound
+		{0, knots(240, 0), 320},  // a crosswind costs the crab, sqrt(400^2-240^2)
+		{0, knots(0, -500), 1},   // never less than a knot
+	} {
+		if got := windGroundSpeed(400, c.course, c.wind); math.Abs(got-c.want) > 0.5 {
+			t.Errorf("course %v, wind %v: ground speed %v, want %v", c.course, c.wind, got, c.want)
+		}
+	}
 }

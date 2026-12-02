@@ -654,9 +654,6 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 		return av.ErrNoAircraftForCallsign
 	}
 
-	// Get the aircraft's speed. TODO: Find out if ERAM uses current or filed speed.
-	speed := ac.Nav.FlightState.GS
-
 	// The line runs through every point of the route, including latitude
 	// and longitude points and FRDs, which are not in the database.
 	waypointPairs := []math.Point2LL{}
@@ -676,38 +673,20 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 		return nil
 	}
 
-	// Calculate the total distance required to be shown
-	requiredDistance := speed * float32(minutes) / 60
+	gs := s.routeLineGroundSpeed(ac)
 
 	// Build the path starting from the aircraft's current position
 	currentPos := ac.Nav.FlightState.Position
-	nmPerLongitude := ac.Nav.FlightState.NmPerLongitude
-	const nmPerLatitude float32 = 60
-
-	var distance float32
+	hours := float32(minutes) / 60
 	var futureWaypoints []math.Point2LL
 
 	for _, wp := range waypointPairs {
-		legDistance := math.NMDistance2LL(currentPos, wp)
-
-		if distance+legDistance >= requiredDistance {
-			// The endpoint is somewhere along this leg
-			remainingDistance := requiredDistance - distance
-			bearing := math.Heading2LL(currentPos, wp)
-
-			// Create a new waypoint at the calculated position
-			location := math.Point2LL{
-				currentPos[0] + remainingDistance*math.Sin(math.Radians(bearing))/nmPerLongitude,
-				currentPos[1] + remainingDistance*math.Cos(math.Radians(bearing))/nmPerLatitude,
-			}
-			futureWaypoints = append(futureWaypoints, location)
+		currentPos, hours = flyRouteLeg(currentPos, wp, gs, hours)
+		futureWaypoints = append(futureWaypoints, currentPos)
+		if hours <= 0 {
+			// The time ran out on this leg
 			break
 		}
-
-		// Add this waypoint and continue
-		futureWaypoints = append(futureWaypoints, wp)
-		distance += legDistance
-		currentPos = wp
 	}
 
 	s.eventStream.Post(Event{
@@ -717,6 +696,69 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 		ToController: s.State.PrimaryPositionForTCW(tcw),
 	})
 	return nil
+}
+
+// routeLineGroundSpeed returns the ground speed a QU route line is timed
+// with at a point on a course. As in ERAM it is the filed true airspeed with
+// the winds aloft at the flight plan altitude applied, not the speed the
+// radar measures, which only the velocity vector uses. Without a filed speed
+// the radar ground speed is used as it is.
+func (s *Sim) routeLineGroundSpeed(ac *Aircraft) func(math.Point2LL, math.TrueHeading) float32 {
+	fp := s.aircraftFlightPlan(ac)
+	if fp == nil || fp.CruiseSpeed <= 0 || s.wxModel == nil {
+		radar := max(ac.Nav.FlightState.GS, 1)
+		return func(math.Point2LL, math.TrueHeading) float32 { return radar }
+	}
+
+	tas := float32(fp.CruiseSpeed)
+	alt := ac.Nav.FlightState.Altitude
+	if fp.AssignedAltitude > 0 {
+		alt = float32(fp.AssignedAltitude)
+	} else if fp.RequestedAltitude > 0 {
+		alt = float32(fp.RequestedAltitude)
+	}
+	t := s.State.SimTime.Time()
+	return func(p math.Point2LL, course math.TrueHeading) float32 {
+		return windGroundSpeed(tas, course, s.wxModel.Lookup(p, alt, t).WindVec())
+	}
+}
+
+// windGroundSpeed returns the ground speed of an aircraft flying tas knots
+// that holds the given true course through wind, the velocity of the air
+// in nm per second. It is at least a knot even in a wind stronger than the
+// aircraft.
+func windGroundSpeed(tas float32, course math.TrueHeading, wind [2]float32) float32 {
+	w := math.Scale2f(wind, 3600)
+	along := math.HeadingVector(course)
+	tail := math.Dot(w, along)
+	cross := w[0]*along[1] - w[1]*along[0]
+	return max(math.Sqrt(max(tas*tas-cross*cross, 0))+tail, 1)
+}
+
+// flyRouteLeg flies from p toward q for up to the given hours at the ground
+// speed gs gives, and returns the point reached and the hours left. The
+// wind changes along a long leg, so the ground speed is taken every few
+// miles.
+func flyRouteLeg(p, q math.Point2LL, gs func(math.Point2LL, math.TrueHeading) float32, hours float32) (math.Point2LL, float32) {
+	const step = 10 // nm
+	for hours > 0 {
+		d := math.NMDistance2LL(p, q)
+		if d < 0.01 {
+			return q, hours
+		}
+		course := math.Heading2LL(p, q)
+		piece := min(d, step)
+		speed := gs(math.Offset2LL(p, course, piece/2), course)
+		if piece/speed > hours {
+			return math.Offset2LL(p, course, speed*hours), 0
+		}
+		hours -= piece / speed
+		if piece == d {
+			return q, hours
+		}
+		p = math.Offset2LL(p, course, piece)
+	}
+	return p, 0
 }
 
 // FlightPlanDirect amends the route of the flight with the given ACID as
