@@ -560,6 +560,19 @@ func (s *Sim) waitingContact(tcw TCW, ac *Aircraft) *PendingContact {
 // controllers. Human controllers hear theirs when their clients play and
 // report them, but virtual controllers have no client, so we process their
 // contacts here in the update loop.
+// filedAsDeparture reports whether ac is a departure or a scenario
+// overflight whose flight plan says it is one, as an overflight that
+// starts climbing out of an airport outside the sim does. A virtual
+// controller climbs either to cruise once it calls, as a handoff between
+// two virtual controllers already does by the flight plan.
+func (s *Sim) filedAsDeparture(ac *Aircraft) bool {
+	if ac.IsDeparture() {
+		return true
+	}
+	fp := s.aircraftFlightPlan(ac)
+	return fp != nil && fp.TypeOfFlight == av.FlightTypeDeparture
+}
+
 func (s *Sim) processVirtualControllerContacts() {
 	for tcp, contacts := range util.SortedMap(s.PendingContacts) {
 		if !s.isVirtualController(tcp) {
@@ -572,7 +585,7 @@ func (s *Sim) processVirtualControllerContacts() {
 					return true // not ready yet; leave it in the slice
 				}
 
-				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && ac.IsDeparture() {
+				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && s.filedAsDeparture(ac) {
 					// For departures contacting virtual controllers, enqueue climbing to
 					// cruise altitude.
 					s.enqueueDepartOnCourse(ac.ADSBCallsign)

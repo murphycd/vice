@@ -1023,6 +1023,11 @@ func (ac *Aircraft) ContactMessage() *speech.RadioTransmission {
 }
 
 func (ac *Aircraft) DepartOnCourse(simTime Time, lg *log.Logger) {
+	if ac.IsOverflight() {
+		// One filed as a departure, climbing out of an airport outside the sim
+		ac.Nav.ClimbOnCourse(float32(ac.CruiseAltitude), simTime.NavTime())
+		return
+	}
 	ac.Nav.DepartOnCourse(float32(ac.CruiseAltitude), string(ac.Exit), simTime.NavTime())
 }
 
