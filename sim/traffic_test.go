@@ -597,6 +597,12 @@ func TestMarkBackgroundDepartures(t *testing.T) {
 			want:              true,
 		},
 		{
+			name:              "pointed out to the human on the way",
+			airportController: virtualPosition,
+			route:             "FIXA/po" + humanPosition + " FIXB",
+			want:              false,
+		},
+		{
 			name:  "nobody takes it from the human who releases it",
 			route: "FIXA FIXB",
 			want:  false,
@@ -731,6 +737,18 @@ func TestMarkBackgroundInboundFlows(t *testing.T) {
 			route:             "FIXA FIXB/ho" + virtualPosition,
 			want:              true,
 		},
+		{
+			name:              "pointed out to the human, never handed to them",
+			initialController: virtualPosition,
+			route:             "FIXA/po" + humanPosition + " FIXB",
+			want:              false,
+		},
+		{
+			name:              "pointed out to another virtual sector only",
+			initialController: virtualPosition,
+			route:             "FIXA/po" + virtualPosition + " FIXB",
+			want:              true,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			flows := map[string]*av.InboundFlow{
@@ -766,17 +784,25 @@ func TestMarkBackgroundOverflights(t *testing.T) {
 			Airports:          []av.ICAOAirportCode{"KTST"},
 			Waypoints:         testWaypoints(t, "FIXA FIXB"),
 		}}},
+		"PO": {Overflights: []av.Overflight{{
+			InitialController: virtualPosition,
+			Waypoints:         testWaypoints(t, "FIXA/po"+humanPosition+" FIXB"),
+		}}},
 	}
 	lc := &LaunchConfig{
 		InboundFlowRates: map[string]map[string]float32{
 			"OVER": {"overflights": 5},
 			"NONE": {"overflights": 5},
+			"PO":   {"overflights": 5},
 		},
 	}
 	MarkBackgroundTraffic(nil, flows, testControllerConfiguration(nil), testControlPositions(), lc)
 
 	if !lc.InboundFlowIsBackground("OVER", "overflights") {
 		t.Error("overflights that stay with a virtual controller are background")
+	}
+	if lc.InboundFlowIsBackground("PO", "overflights") {
+		t.Error("overflights pointed out to the human are traffic they work")
 	}
 	if lc.InboundFlowIsBackground("NONE", "overflights") {
 		t.Error("a flow with no overflights has none to call background")
