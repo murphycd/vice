@@ -430,6 +430,17 @@ func (s *Sim) vfrBeaconCode(airport av.ICAOAirportCode) av.Squawk {
 	return codes[s.Rand.Intn(len(codes))]
 }
 
+// reserveVFRBeaconCodes takes the codes the airports' VFRs squawk out of
+// the ERAM and STARS code pools, so that no flight plan is given one of
+// them. A controller can still enter one by hand.
+func (s *Sim) reserveVFRBeaconCodes(airports map[av.ICAOAirportCode]*av.Airport) {
+	for _, ap := range airports {
+		codes := ap.VFRBeaconCodes()
+		s.ERAMComputer.SquawkCodePool.Exclude(codes)
+		s.LocalCodePool.Exclude(codes)
+	}
+}
+
 func (s *Sim) createUncontrolledVFRDeparture(depart, arrive av.ICAOAirportCode, fleet string, routeWps []av.Waypoint,
 	callsigns []av.ADSBCallsign) (*Aircraft, error) {
 	simTime := s.State.SimTime

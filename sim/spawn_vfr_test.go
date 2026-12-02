@@ -779,3 +779,29 @@ func TestVFRDeparturesSquawkAirportCodes(t *testing.T) {
 		t.Errorf("airport without codes: got %s, want 1200", ac.Squawk)
 	}
 }
+
+// The codes airports' VFRs squawk are taken out of the ERAM and STARS code
+// pools, so that no flight plan is given one of them.
+func TestReserveVFRBeaconCodes(t *testing.T) {
+	s := NewTestSim(testLogger())
+	s.LocalCodePool = av.MakeLocalSquawkCodePool(av.LocalSquawkCodePoolSpecifier{})
+	s.ERAMComputer = makeERAMComputer("ZOB", s.LocalCodePool)
+	ap := &av.Airport{}
+	ap.VFR.BeaconCodes = []string{"5301-5377", "0201-0277"}
+	s.reserveVFRBeaconCodes(map[av.ICAOAirportCode]*av.Airport{"CYXU": ap, "KAAA": {}})
+
+	for _, sq := range []av.Squawk{0o5301, 0o5340, 0o5377} {
+		if s.ERAMComputer.SquawkCodePool.InInitialPool(sq) {
+			t.Errorf("%s still in the ERAM pool", sq)
+		}
+	}
+	if !s.ERAMComputer.SquawkCodePool.InInitialPool(0o5501) {
+		t.Error("5501 taken out of the ERAM pool")
+	}
+	if s.LocalCodePool.InInitialPool(0o0201) || s.LocalCodePool.InInitialPool(0o0277) {
+		t.Error("0201-0277 still in the STARS pool")
+	}
+	if !s.LocalCodePool.InInitialPool(0o0301) {
+		t.Error("0301 taken out of the STARS pool")
+	}
+}

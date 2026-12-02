@@ -1954,3 +1954,56 @@ func TestCheckAirlineCeilings(t *testing.T) {
 		t.Errorf("every type can fly 12000, but got %s", e.String())
 	}
 }
+
+// TestSquawkCodePoolsExclude verifies that the pools neither hand out nor
+// take back codes excluded from them, as an airport's VFR "beacon_codes"
+// are, and that a local pool still accepts one given explicitly.
+func TestSquawkCodePoolsExclude(t *testing.T) {
+	r := rand.Make()
+	codes := [][2]Squawk{{0o5301, 0o5377}, {0o0201, 0o0207}}
+	excluded := func(sq Squawk) bool {
+		return slices.ContainsFunc(codes, func(c [2]Squawk) bool { return sq >= c[0] && sq <= c[1] })
+	}
+
+	enroute := MakeEnrouteSquawkCodePool(nil)
+	n := enroute.NumAvailable()
+	enroute.Exclude(codes)
+	// 0201-0207 are below the enroute pool's codes.
+	if got := enroute.NumAvailable(); got != n-0o77 {
+		t.Errorf("enroute pool has %d codes after excluding 5301-5377 from %d, want %d", got, n, n-0o77)
+	}
+	if enroute.InInitialPool(0o5301) {
+		t.Error("enroute pool still has 5301")
+	}
+	for enroute.NumAvailable() > 0 {
+		if sq, err := enroute.Get(r); err != nil {
+			t.Fatalf("Get: %v", err)
+		} else if excluded(sq) {
+			t.Fatalf("enroute pool handed out excluded code %s", sq)
+		}
+	}
+	_ = enroute.Return(0o5301)
+	if enroute.NumAvailable() != 0 {
+		t.Error("enroute pool took back excluded 5301")
+	}
+
+	local := MakeLocalSquawkCodePool(LocalSquawkCodePoolSpecifier{}) // vfr 0201-0277, ifr 0301-0377
+	local.Exclude(codes)
+	for range 0o77 - 7 {
+		if sq, _, err := local.Get("vfr", FlightRulesVFR, r); err != nil {
+			t.Fatalf("Get: %v", err)
+		} else if excluded(sq) {
+			t.Fatalf("local pool handed out excluded code %s", sq)
+		}
+	}
+	if _, _, err := local.Get("vfr", FlightRulesVFR, r); err != ErrNoMoreAvailableSquawkCodes {
+		t.Errorf("expected the vfr pool to be empty, got %v", err)
+	}
+	if sq, _, err := local.Get("0203", FlightRulesVFR, r); err != nil || sq != 0o0203 {
+		t.Errorf("explicit 0203: got %s, %v", sq, err)
+	}
+	_ = local.Return(0o0203)
+	if _, _, err := local.Get("vfr", FlightRulesVFR, r); err != ErrNoMoreAvailableSquawkCodes {
+		t.Errorf("local pool took back excluded 0203: got %v", err)
+	}
+}
