@@ -93,6 +93,12 @@ func (s *Sim) requestRandomFlightFollowing() error {
 		if ac.IsAssociated() || ac.FlightRules != av.FlightRulesVFR || ac.RequestedFlightFollowing || !ac.IsAirborne() {
 			continue
 		}
+		if ac.Squawk != 0o1200 {
+			// A VFR squawking another code is already talking to whoever
+			// gave it, such as the facility whose code an airport's
+			// "beacon_codes" gives.
+			continue
+		}
 		if ac.Altitude() < ac.DepartureAirportElevation()+500 &&
 			math.NMDistance2LL(ac.Position(), ac.DepartureAirportLocation()) < 1 {
 			// Barely off the ground at the departure airport.
