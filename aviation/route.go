@@ -49,6 +49,19 @@ func (wa WaypointArray) HandoffControllers() []ControlPosition {
 	return controllers
 }
 
+// PointOutControllers returns the positions the route's /poXX point outs go to
+func (wa WaypointArray) PointOutControllers() []ControlPosition {
+	var controllers []ControlPosition
+	for _, wp := range wa {
+		for _, group := range wp.ActionGroups() {
+			if po := group.Actions.PointOut; po != "" && !slices.Contains(controllers, po) {
+				controllers = append(controllers, po)
+			}
+		}
+	}
+	return controllers
+}
+
 func (wa WaypointArray) Encode() string {
 	var entries []string
 	for i, w := range wa {

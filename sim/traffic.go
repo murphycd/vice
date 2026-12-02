@@ -326,11 +326,15 @@ func (bc backgroundClassifier) isVirtual(pos av.ControlPosition) bool {
 	return !bc.cc.DefaultConsolidation.IsHumanPosition(pos)
 }
 
+// reachesHuman also counts a point out to a human: they see the track and act
+// on it, and the prespawn cull in Sim.applyVirtualControllerActions takes it
+// the same way
 func (bc backgroundClassifier) reachesHuman(wps av.WaypointArray, atHandoff av.ControlPosition) bool {
 	if wps.HasHumanHandoff() && bc.isHuman(atHandoff) {
 		return true
 	}
-	return slices.ContainsFunc(wps.HandoffControllers(), bc.isHuman)
+	return slices.ContainsFunc(wps.HandoffControllers(), bc.isHuman) ||
+		slices.ContainsFunc(wps.PointOutControllers(), bc.isHuman)
 }
 
 // departureIsBackground reports whether every route a departure flow may fly
