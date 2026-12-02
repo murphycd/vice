@@ -278,6 +278,7 @@ type Event struct {
 	WrittenText           string
 	RadioTransmissionType speech.RadioTransmissionType // For radio transmissions only
 	WaypointInfo          []math.Point2LL
+	RouteEndsShort        bool // For FixCoordinatesEvent, the line ends where the time runs out, before the route does
 	STTTranscript         string
 	STTCommand            string
 	STTTimings            string
