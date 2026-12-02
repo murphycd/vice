@@ -675,6 +675,27 @@ func TestCallsignRepairs(t *testing.T) {
 	}
 }
 
+// GetCallsignSpoken keys a military callsign digit by digit. It is
+// recognized said that way or in group form.
+func TestMilitaryCallsignDigits(t *testing.T) {
+	aircraft := map[string]Aircraft{
+		"Gold one zero":        {Callsign: "GOLD10", State: "arrival", Altitude: 9000},
+		"Reach one five seven": {Callsign: "RCH157", State: "arrival", Altitude: 9000},
+		"American 10":          {Callsign: "AAL10", State: "arrival", Altitude: 9000},
+	}
+	for _, tt := range []struct{ transcript, expected string }{
+		{"Gold one zero descend and maintain four thousand", "GOLD10 D40"},
+		{"Gold ten descend and maintain four thousand", "GOLD10 D40"},
+		{"Reach one five seven descend and maintain four thousand", "RCH157 D40"},
+		{"Reach one fifty seven descend and maintain four thousand", "RCH157 D40"},
+		{"American one zero descend and maintain four thousand", "AAL10 D40"},
+	} {
+		if got, _ := NewTranscriber(nil).DecodeTranscript(aircraft, tt.transcript, ""); got != tt.expected {
+			t.Errorf("%q: got %q, want %q", tt.transcript, got, tt.expected)
+		}
+	}
+}
+
 // The /T suffix is part of what a test file expects only if the transcript
 // opens with the words that tell the two forms of address apart.
 func TestTestFileMatchesAddressingForm(t *testing.T) {

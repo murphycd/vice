@@ -59,6 +59,9 @@ type Airline struct {
 		Name            string   `json:"name"`
 		CallsignFormats []string `json:"callsignFormats"`
 	} `json:"callsign"`
+	// Military is set for an air force, navy, army or other military
+	// operator. Its flight numbers are said one digit at a time.
+	Military   bool                `json:"military"`
 	JSONFleets map[string][][2]any `json:"fleets"`
 	Fleets     map[string][]FleetAircraft
 }

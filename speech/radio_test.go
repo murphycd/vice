@@ -286,9 +286,45 @@ func TestFlightNumberSpoken(t *testing.T) {
 		// Military serial numbers are said digit by digit per 2-4-17a Numbers Usage.
 		"61234": "six one two three four",
 	} {
-		if got := sayFlightNumber(id); got != want {
+		if got := sayFlightNumber(id, false); got != want {
 			t.Errorf("%s: spoken as %q, want %q", id, got, want)
 		}
+	}
+}
+
+// A military flight number is said digit by digit, as Paul Two Zero and
+// Pat One Five Seven are in 7110.65 2-4-20, Aircraft Identification. An
+// airline flight number stays in group form.
+func TestMilitaryCallsignSpoken(t *testing.T) {
+	db.DB = &db.StaticDatabase{
+		Callsigns: map[string]string{"AAL": "American", "GOLD": "Gold", "PAT": "Pat", "RCH": "Reach", "R": "Army"},
+		Airlines: map[string]av.Airline{"AAL": {}, "GOLD": {Military: true}, "PAT": {Military: true},
+			"RCH": {Military: true}, "R": {Military: true}},
+	}
+	r := rand.Make()
+	for _, tc := range []struct{ callsign, written, spoken string }{
+		{"GOLD10", "Gold 10", "Gold one zero"},
+		{"PAT157", "Pat 157", "Pat one five seven"},
+		{"RCH4", "Reach 4", "Reach four"},
+		{"RCH2000", "Reach 2000", "Reach two zero zero zero"},
+		{"R12345", "Army 12345", "Army one two three four five"},
+		{"AAL10", "American 10", "American 10"},
+		{"AAL157", "American 157", "American one 57"},
+		{"AAL2000", "American 2000", "American two thousand"},
+	} {
+		arg := CallsignArg{Callsign: av.ADSBCallsign(tc.callsign)}
+		if got, err := (CallsignSnippetFormatter{}).Written(arg); err != nil || got != tc.written {
+			t.Errorf("%s: written as %q (%v), want %q", tc.callsign, got, err, tc.written)
+		}
+		if got, err := (CallsignSnippetFormatter{}).Spoken(r, arg); err != nil || got != tc.spoken {
+			t.Errorf("%s: spoken as %q (%v), want %q", tc.callsign, got, err, tc.spoken)
+		}
+		if got := GetCallsignSpoken(tc.callsign, ""); got != tc.spoken {
+			t.Errorf("%s: GetCallsignSpoken() = %q, want %q", tc.callsign, got, tc.spoken)
+		}
+	}
+	if got := GetCallsignSpoken("RCH157", "C"); got != "Reach one five seven heavy" {
+		t.Errorf("RCH157 heavy: GetCallsignSpoken() = %q, want %q", got, "Reach one five seven heavy")
 	}
 }
 
