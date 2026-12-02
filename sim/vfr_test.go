@@ -125,6 +125,7 @@ func TestUnableAircraft(t *testing.T) {
 			}
 			ac := MakeTestAircraft("N671", "13L")
 			ac.FlightRules = av.FlightRulesVFR
+			ac.Squawk = 0o1200
 			ac.Nav.FlightState.ArrivalAirportLocation = nmNorth(ac.Position(), 30)
 			s.Aircraft[ac.ADSBCallsign] = ac
 			if err := s.requestRandomFlightFollowing(); err != nil {
@@ -174,5 +175,39 @@ func TestUnableAircraftNeedsRequest(t *testing.T) {
 	ac.AssociateFlightPlan(&FlightPlan{ACID: "N671", TrackingController: "125.0"})
 	if err := s.UnableAircraft(E2ETCW(), ac.ADSBCallsign, 0); err != ErrIllegalFunction {
 		t.Errorf("flight taken: got %v, want %v", err, ErrIllegalFunction)
+	}
+}
+
+// A VFR squawking a code other than 1200, as those from an airport with
+// "beacon_codes" do, is talking to another facility and doesn't call for
+// flight following; one squawking 1200 does.
+func TestFlightFollowingOnlyFrom1200(t *testing.T) {
+	s := NewTestSim(testLogger())
+	s.State.FacilityAdaptation.Positions = map[ControlPosition]*PositionAdaptation{
+		"125.0": {FlightFollowingAirspace: []av.AirspaceVolume{*testAirspaceBox(-20, -20, 20, 20, 0, 10000)}},
+	}
+	ac := MakeTestAircraft("N5301", "22L")
+	ac.FlightRules = av.FlightRulesVFR
+	ac.AircraftType = "C172"
+	ac.ControllerFrequency = ""
+	ac.Squawk = 0o5301
+	ac.Nav.FlightState.Position = math.NM2LL([2]float32{0, 5}, testNmPerLongitude)
+	ac.Nav.FlightState.ArrivalAirportLocation = math.NM2LL([2]float32{0, 40}, testNmPerLongitude)
+	s.Aircraft[ac.ADSBCallsign] = ac
+
+	if err := s.requestRandomFlightFollowing(); err != ErrNoVFRAircraftForFlightFollowing {
+		t.Errorf("squawking 5301: got %v, want %v", err, ErrNoVFRAircraftForFlightFollowing)
+	}
+	if ac.RequestedFlightFollowing {
+		t.Error("squawking 5301: asked for flight following")
+	}
+
+	ac.Squawk = 0o1200
+	if err := s.requestRandomFlightFollowing(); err != nil {
+		t.Errorf("squawking 1200: got %v", err)
+	}
+	if !ac.RequestedFlightFollowing || ac.ControllerFrequency != "125.0" {
+		t.Errorf("squawking 1200: requested %v on %q, want a request on 125.0",
+			ac.RequestedFlightFollowing, ac.ControllerFrequency)
 	}
 }
