@@ -385,6 +385,51 @@ func vfrClimboutSpeed(perf av.AircraftPerformance) float32 {
 	return min(250, perf.Speed.CruiseTAS)
 }
 
+// vfrBeaconCode returns the code a new VFR aircraft from the airport
+// squawks: a discrete one from the airport's "beacon_codes" that no
+// aircraft is squawking or assigned and no flight plan is waiting for, or
+// 1200 if it has no codes or they are all in use. A code is free again once
+// the aircraft squawking it is gone or changes code.
+func (s *Sim) vfrBeaconCode(airport av.ICAOAirportCode) av.Squawk {
+	ap, ok := s.State.Airports[airport]
+	if !ok {
+		return 0o1200
+	}
+	ranges := ap.VFRBeaconCodes()
+	if len(ranges) == 0 {
+		return 0o1200
+	}
+
+	inUse := make(map[av.Squawk]bool)
+	for _, ac := range s.Aircraft {
+		inUse[ac.Squawk] = true
+		if ac.IsAssociated() {
+			inUse[ac.FlightPlan.AssignedSquawk] = true
+		}
+	}
+	// Manual launch slots hold VFRs that are not in the sim yet.
+	for _, ac := range s.PendingVFR {
+		inUse[ac.Squawk] = true
+	}
+	for _, fp := range s.STARSComputer.FlightPlans {
+		inUse[fp.AssignedSquawk] = true
+	}
+
+	var codes []av.Squawk
+	for _, r := range ranges {
+		for sq := r[0]; sq <= r[1]; sq++ {
+			if sq.IsDiscrete() && !inUse[sq] {
+				codes = append(codes, sq)
+				inUse[sq] = true // listed once even if ranges overlap
+			}
+		}
+	}
+	if len(codes) == 0 {
+		return 0o1200
+	}
+	return codes[s.Rand.Intn(len(codes))]
+}
+
 func (s *Sim) createUncontrolledVFRDeparture(depart, arrive av.ICAOAirportCode, fleet string, routeWps []av.Waypoint,
 	callsigns []av.ADSBCallsign) (*Aircraft, error) {
 	simTime := s.State.SimTime
@@ -407,7 +452,7 @@ func (s *Sim) createUncontrolledVFRDeparture(depart, arrive av.ICAOAirportCode, 
 	}
 
 	ac.FlightRules = av.FlightRulesVFR
-	ac.Squawk = 0o1200
+	ac.Squawk = s.vfrBeaconCode(depart)
 	if r := s.Rand.Float32(); r < .02 {
 		ac.Mode = av.TransponderModeOn // mode-A
 	} else if r < .03 {

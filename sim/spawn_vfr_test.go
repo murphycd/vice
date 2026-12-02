@@ -5,6 +5,7 @@
 package sim
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -661,5 +662,120 @@ func TestVFRDeparturesAvoidIMC(t *testing.T) {
 	weights := s.vfrDestinationWeights()
 	if weights["KAAA"] != 0 || weights["KBBB"] == 0 {
 		t.Errorf("destination weights %v: want KAAA, which is IMC, to weigh nothing", weights)
+	}
+}
+
+// A VFR from an airport with "beacon_codes" squawks a discrete code from
+// them that no aircraft, pending VFR or waiting flight plan has, and 1200
+// once they are all in use; an airport without them gives 1200.
+func TestVFRBeaconCode(t *testing.T) {
+	s := NewTestSim(testLogger())
+	s.STARSComputer = makeSTARSComputer("TST")
+	s.State.Airports["KAAA"] = &av.Airport{}
+	s.State.Airports["KBBB"] = &av.Airport{}
+	s.State.Airports["KBBB"].VFR.BeaconCodes = []string{"5300-5304", "5303"}
+
+	if sq := s.vfrBeaconCode("KAAA"); sq != 0o1200 {
+		t.Errorf("airport without codes: got %s, want 1200", sq)
+	}
+	if sq := s.vfrBeaconCode("KZZZ"); sq != 0o1200 {
+		t.Errorf("airport not in the scenario: got %s, want 1200", sq)
+	}
+
+	// 5301 is squawked, 5302 is assigned to an associated track that
+	// hasn't changed its code yet and 5303 waits in a flight plan; that
+	// leaves 5304, as 5300 is not discrete.
+	s.Aircraft["N1"] = &Aircraft{ADSBCallsign: "N1", Squawk: 0o5301}
+	s.Aircraft["N2"] = &Aircraft{ADSBCallsign: "N2", Squawk: 0o1200}
+	s.Aircraft["N2"].AssociateFlightPlan(&FlightPlan{ACID: "N2", AssignedSquawk: 0o5302})
+	s.STARSComputer.FlightPlans = append(s.STARSComputer.FlightPlans,
+		&FlightPlan{ACID: "N3", AssignedSquawk: 0o5303})
+	for range 20 {
+		if sq := s.vfrBeaconCode("KBBB"); sq != 0o5304 {
+			t.Fatalf("got %s, want 5304, the only code free", sq)
+		}
+	}
+
+	// A VFR held in a manual launch slot has its code already.
+	s.PendingVFR = map[av.ICAOAirportCode]*Aircraft{"KBBB": {ADSBCallsign: "N4", Squawk: 0o5304}}
+	if sq := s.vfrBeaconCode("KBBB"); sq != 0o1200 {
+		t.Errorf("all codes in use: got %s, want 1200", sq)
+	}
+
+	// Once an aircraft is gone, its code is free again.
+	delete(s.Aircraft, "N1")
+	if sq := s.vfrBeaconCode("KBBB"); sq != 0o5301 {
+		t.Errorf("got %s, want 5301, freed when N1 left", sq)
+	}
+}
+
+// makeVFRCodesSim returns a sim with the XTST runway fixture as a VFR
+// airport whose VFRs squawk the given codes, with no airspace, terrain or
+// weather in their way.
+func makeVFRCodesSim(t *testing.T, codes ...string) *Sim {
+	t.Helper()
+	installIntersectingRunwayFixture(t)
+	faaAP := db.DB.Airports["XTST"]
+
+	s := NewTestSim(testLogger())
+	s.STARSComputer = makeSTARSComputer("TST")
+	s.State.SimTime = patternTestTime
+	s.State.NmPerLongitude = testNmPerLongitude
+	// Runway 36, which starts away from the origin, where a waypoint
+	// would count as unset.
+	s.State.VFRRunways["XTST"] = faaAP.Runways[2]
+	s.vfrAirspace = db.MakeAirspaceGrid(nil)
+	s.vfrTerminalAlts = make(map[av.ICAOAirportCode]int)
+	s.vfrTakeoffs = make(map[av.ICAOAirportCode][2]math.Point2LL)
+	s.terrain = testTerrain(func(float32) int { return 0 })
+	setTestMETAR(s, "XTST", "10SM CLR")
+	ap := &av.Airport{Location: faaAP.Location}
+	ap.VFR.Randoms.Rate = 10
+	ap.VFR.BeaconCodes = codes
+	s.State.Airports["XTST"] = ap
+	return s
+}
+
+// checkVFRCodes checks that the first three of four VFRs from an airport
+// with the codes 5301-5303 took one each and the fourth squawks 1200.
+func checkVFRCodes(t *testing.T, squawks []av.Squawk) {
+	t.Helper()
+	got := slices.Clone(squawks[:3])
+	slices.Sort(got)
+	if !slices.Equal(got, []av.Squawk{0o5301, 0o5302, 0o5303}) || squawks[3] != 0o1200 {
+		t.Errorf("got codes %v, want 5301, 5302 and 5303 in some order and then 1200", squawks)
+	}
+}
+
+// VFR departures from an airport with "beacon_codes" squawk its codes,
+// each one a different code, and 1200 once they are all in use.
+func TestVFRDeparturesSquawkAirportCodes(t *testing.T) {
+	s := makeVFRCodesSim(t, "5301-5303")
+	s.DepartureState["XTST"] = map[av.RunwayID]*RunwayLaunchState{"36": {}}
+
+	var squawks []av.Squawk
+	for len(squawks) < 4 {
+		// Finding a route may take a few tries.
+		var ac *Aircraft
+		var err error
+		for range 20 {
+			if ac, err = s.createUncontrolledVFRDeparture("XTST", "XTST", "", nil, s.currentCallsigns()); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			t.Fatalf("no VFR departure after %v: %v", squawks, err)
+		}
+		s.addDepartureToPool(ac, "36", 0)
+		squawks = append(squawks, ac.Squawk)
+	}
+	checkVFRCodes(t, squawks)
+
+	// Without codes, they squawk 1200.
+	s = makeVFRCodesSim(t)
+	if ac, err := s.createUncontrolledVFRDeparture("XTST", "XTST", "", nil, nil); err != nil {
+		t.Fatal(err)
+	} else if ac.Squawk != 0o1200 {
+		t.Errorf("airport without codes: got %s, want 1200", ac.Squawk)
 	}
 }
