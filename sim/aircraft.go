@@ -1031,6 +1031,12 @@ func (ac *Aircraft) DepartOnCourse(simTime Time, lg *log.Logger) {
 	ac.Nav.DepartOnCourse(float32(ac.CruiseAltitude), string(ac.Exit), simTime.NavTime())
 }
 
+// ClimbBeforeCourse is the climb of DepartOnCourse alone, for an aircraft
+// the virtual controller leaves on its heading for now.
+func (ac *Aircraft) ClimbBeforeCourse(simTime Time) {
+	ac.Nav.ClimbBeforeCourse(float32(ac.CruiseAltitude), simTime.NavTime())
+}
+
 func (ac *Aircraft) Check(lg *log.Logger) {
 	ac.Nav.Check(lg)
 }

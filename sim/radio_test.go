@@ -1098,3 +1098,86 @@ func TestVirtualControllerClimbsFiledDeparture(t *testing.T) {
 		})
 	}
 }
+
+// A virtual controller climbs an aircraft that a human handed it at once,
+// but turns it back on course only once it is out of the human's airspace:
+// 1,000 feet above its top, or 2.5 NM past its lateral boundary.
+func TestVirtualControllerTurnsOnceOutOfHumanAirspace(t *testing.T) {
+	ring := []av.ScenarioPoint2LL{{Point2LL: math.Point2LL{-0.2, -0.1}}, {Point2LL: math.Point2LL{0.2, -0.1}},
+		{Point2LL: math.Point2LL{0.2, 0.2}}, {Point2LL: math.Point2LL{-0.2, 0.2}}}
+	for _, tc := range []struct {
+		name     string
+		alt      float32 // altitude when handed off
+		stay     func(ac *Aircraft)
+		leave    func(ac *Aircraft)
+		airspace bool
+	}{
+		{name: "climbs out of the top", alt: 23000,
+			stay:  func(ac *Aircraft) { ac.Nav.FlightState.Altitude = 23900 },
+			leave: func(ac *Aircraft) { ac.Nav.FlightState.Altitude = 24000 }, airspace: true},
+		{name: "leaves laterally", alt: 11500,
+			stay:  func(ac *Aircraft) { ac.Nav.FlightState.Position = math.Point2LL{0.2 + 2.0/52, 5.0 / 60} },
+			leave: func(ac *Aircraft) { ac.Nav.FlightState.Position = math.Point2LL{0.2 + 3.0/52, 5.0 / 60} }, airspace: true},
+		{name: "no airspace defined", alt: 23000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStripTestSim()
+			if tc.airspace {
+				s.State.Airspace = map[ControlPosition]map[string][]av.ControllerAirspaceVolume{
+					"2A": {"LOW": {{LowerLimit: 0, UpperLimit: 23000, Boundaries: [][]av.ScenarioPoint2LL{ring}}}},
+				}
+			}
+			ac := MakeTestAircraft("ABX1", "13L")
+			ac.TypeOfFlight = av.FlightTypeOverflight
+			ac.CruiseAltitude = 34000
+			ac.ControllerFrequency = "2A"
+			ac.Nav.Approach = nav.Approach{}
+			ac.Nav.Perf = db.DB.AircraftPerformance["A320"]
+			ac.Nav.FlightState.Altitude = tc.alt
+			for i, fix := range []string{"ONE", "TWO", "THREE"} {
+				ac.Nav.Waypoints = append(ac.Nav.Waypoints,
+					av.Waypoint{Fix: fix, Location: math.Point2LL{0, -float32(10*i) / 60}})
+			}
+			alt, hdg := tc.alt, math.MagneticHeading(270)
+			ac.Nav.Altitude = nav.Altitude{Assigned: &alt}
+			ac.Nav.Heading = nav.Heading{Assigned: &hdg}
+			ac.AssociateFlightPlan(&FlightPlan{ACID: "ABX1", TypeOfFlight: av.FlightTypeDeparture, TrackingController: "14"})
+			s.Aircraft[ac.ADSBCallsign] = ac
+
+			s.contactController("A", ac, "14", 0)
+			s.State.SimTime = s.State.SimTime.Add(20 * time.Second)
+			s.processFutureFrequencyChanges()
+			s.processVirtualControllerContacts()
+			s.State.SimTime = s.State.SimTime.Add(30 * time.Second)
+			s.processFutureOnCourse()
+
+			if got := ac.Nav.Altitude.Assigned; got == nil || *got != 34000 {
+				t.Fatalf("assigned altitude %v, want the cruise 34000 at once", got)
+			}
+			if !tc.airspace {
+				if ac.Nav.DeferredNavHeading == nil {
+					t.Fatalf("not going back on course with no airspace to leave")
+				}
+				return
+			}
+			check := func(when string, turned bool) {
+				t.Helper()
+				if (ac.Nav.DeferredNavHeading != nil) != turned {
+					t.Fatalf("%s: going back on course %v, want %v", when, !turned, turned)
+				}
+				if pending := len(s.FutureOnCourse) > 0; pending == turned {
+					t.Fatalf("%s: on-course still pending %v, want %v", when, pending, !turned)
+				}
+			}
+			check("handed off", false)
+			tc.stay(ac)
+			s.State.SimTime = s.State.SimTime.Add(10 * time.Second)
+			s.processFutureOnCourse()
+			check("still inside", false)
+			tc.leave(ac)
+			s.State.SimTime = s.State.SimTime.Add(10 * time.Second)
+			s.processFutureOnCourse()
+			check("out of the airspace", true)
+		})
+	}
+}

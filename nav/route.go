@@ -355,6 +355,18 @@ func (nav *Nav) ClimbOnCourse(alt float32, simTime Time) {
 	nav.enqueueOnCourse(simTime, 0)
 }
 
+// ClimbBeforeCourse is the climb of DepartOnCourse and ClimbOnCourse
+// without the turn: an aircraft below alt climbs to it, unless the route's
+// altitude actions govern its altitude, and its assigned speed is cancelled.
+// It stays on its heading.
+func (nav *Nav) ClimbBeforeCourse(alt float32, simTime Time) {
+	defer nav.record("ClimbBeforeCourse", alt, simTime)()
+	if !nav.RouteAltitudeActions && nav.FlightState.Altitude < alt {
+		nav.climbToCruise(alt)
+	}
+	nav.Speed = Speed{}
+}
+
 func (nav *Nav) ResumeOwnNavigation() speech.CommandIntent {
 	defer nav.record("ResumeOwnNavigation")()
 	if nav.Heading.Assigned == nil {
