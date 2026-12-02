@@ -26,6 +26,10 @@ type Airport struct {
 	VFR struct {
 		Randoms VFRRandomsSpec `json:"random_routes"`
 		Routes  []VFRRouteSpec `json:"routes"`
+		// BeaconCodes optionally gives the codes the airport's VFR
+		// traffic squawks in place of 1200, as single codes or ranges
+		// like "5301-5377", for VFRs another facility works.
+		BeaconCodes []string `json:"beacon_codes,omitempty"`
 	} `json:"vfr"`
 
 	// Optional: initial tracking controller, for cases where a virtual
@@ -532,6 +536,17 @@ func (ap *Airport) Finalize(icao ICAOAirportCode, db Database, nmPerLongitude fl
 		}
 		e.Pop()
 	}
+	if len(ap.VFR.BeaconCodes) > 0 {
+		e.Push(`"beacon_codes"`)
+		for _, r := range parseCodeRanges(ap.VFR.BeaconCodes, e) {
+			for sq := r[0]; sq <= r[1]; sq++ {
+				if spc, _ := sq.IsSPC(); spc {
+					e.ErrorString("%s is a special purpose code", sq)
+				}
+			}
+		}
+		e.Pop()
+	}
 	e.Pop()
 
 	// Check if airport has VFR departures but is in class B or C airspace
@@ -674,4 +689,11 @@ func (ap Airport) VFRRateSum() float32 {
 	return util.ReduceSlice(ap.VFR.Routes, ap.VFR.Randoms.Rate, func(spec VFRRouteSpec, sum float32) float32 {
 		return sum + spec.Rate
 	})
+}
+
+// VFRBeaconCodes returns the code ranges given in the airport's "vfr"
+// "beacon_codes", each as its first and last code, which Finalize has
+// checked. It returns nil if the airport's VFRs squawk 1200.
+func (ap *Airport) VFRBeaconCodes() [][2]Squawk {
+	return parseCodeRanges(ap.VFR.BeaconCodes, nil)
 }

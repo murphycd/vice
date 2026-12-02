@@ -1179,3 +1179,48 @@ func TestAverageVertexPosition(t *testing.T) {
 		t.Errorf("got %v for an area with no vertices", p)
 	}
 }
+
+// An airport's "vfr" "beacon_codes" takes single codes and ranges in octal
+// and refuses anything else, special purpose codes included.
+func TestVFRBeaconCodes(t *testing.T) {
+	oldDB := testDB
+	testDB = testDatabase{Airports: map[ICAOAirportCode]testAirport{
+		"KTST": {Id: "KTST", Location: math.Point2LL{-81, 43}, Runways: []Runway{{Id: "09"}}},
+	}}
+	t.Cleanup(func() { testDB = oldDB })
+
+	var e util.ErrorLogger
+	util.CheckJSON[Airport]([]byte(`{"vfr": {"beacon_codes": ["5301-5377", "5501"]}}`), &e)
+	if e.HaveErrors() {
+		t.Fatalf("beacon_codes not accepted: %s", e.String())
+	}
+
+	for _, tc := range []struct {
+		codes []string
+		want  [][2]Squawk
+		err   string
+	}{
+		{codes: nil, want: nil},
+		{codes: []string{"5301-5377", "5501"}, want: [][2]Squawk{{0o5301, 0o5377}, {0o5501, 0o5501}}},
+		{codes: []string{"5381"}, err: `Invalid squawk code "5381"`},
+		{codes: []string{"530"}, err: `Invalid squawk code "530"`},
+		{codes: []string{"5377-5301"}, err: "is greater than second"},
+		{codes: []string{"7700"}, err: "7700 is a special purpose code"},
+		{codes: []string{"7701-7777"}, err: "7777 is a special purpose code"},
+	} {
+		var ap Airport
+		ap.VFR.BeaconCodes = tc.codes
+		var e util.ErrorLogger
+		ap.Finalize("KTST", testLocator{}, 45, 0, nil, nil, nil, func(string) bool { return true }, nil, &e)
+		if tc.err == "" {
+			if e.HaveErrors() {
+				t.Errorf("%v: unexpected errors: %s", tc.codes, e.String())
+			}
+			if got := ap.VFRBeaconCodes(); !slices.Equal(got, tc.want) {
+				t.Errorf("%v: got ranges %v, want %v", tc.codes, got, tc.want)
+			}
+		} else if !strings.Contains(e.String(), `"beacon_codes"`) || !strings.Contains(e.String(), tc.err) {
+			t.Errorf("%v: got errors %q, want one under \"beacon_codes\" with %q", tc.codes, e.String(), tc.err)
+		}
+	}
+}
