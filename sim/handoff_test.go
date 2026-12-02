@@ -817,3 +817,29 @@ func TestWindGroundSpeed(t *testing.T) {
 		}
 	}
 }
+
+// TestSendRouteCoordinatesEnd checks that a route line says whether it ends
+// where the time runs out, which the scope draws as a box, or at the end of
+// the route, which it draws as an X.
+func TestSendRouteCoordinatesEnd(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	ac.Nav.FlightState.GS = 240 // 4nm a minute; the route is 9nm long
+	sub := s.eventStream.Subscribe()
+	defer sub.Unsubscribe()
+	for _, c := range []struct {
+		minutes int
+		short   bool
+	}{{2, true}, {3, false}, {-1, false}} {
+		if err := s.SendRouteCoordinates(E2ETCW(), "AAL123", c.minutes); err != nil {
+			t.Fatal(err)
+		}
+		events := sub.Get()
+		i := slices.IndexFunc(events, func(e Event) bool { return e.Type == FixCoordinatesEvent })
+		if i == -1 {
+			t.Fatalf("QU %d posted no route coordinates", c.minutes)
+		}
+		if events[i].RouteEndsShort != c.short {
+			t.Errorf("QU %d: line ends short %v, want %v", c.minutes, events[i].RouteEndsShort, c.short)
+		}
+	}
+}

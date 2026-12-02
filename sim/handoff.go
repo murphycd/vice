@@ -676,21 +676,25 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 	total := float32(minutes) / 60
 	hours := total
 	futureWaypoints := []math.Point2LL{start}
+	endsShort := false
 
-	for _, wp := range waypointPairs {
+	for i, wp := range waypointPairs {
 		currentPos, hours = flyRouteLeg(currentPos, wp, gs, total-hours, hours)
 		futureWaypoints = append(futureWaypoints, currentPos)
 		if hours <= 0 {
-			// The time ran out on this leg
+			// The time ran out on this leg, before the route's end unless
+			// right at its last point
+			endsShort = i < len(waypointPairs)-1 || currentPos != wp
 			break
 		}
 	}
 
 	s.eventStream.Post(Event{
-		Type:         FixCoordinatesEvent,
-		ACID:         acid,
-		WaypointInfo: futureWaypoints,
-		ToController: s.State.PrimaryPositionForTCW(tcw),
+		Type:           FixCoordinatesEvent,
+		ACID:           acid,
+		WaypointInfo:   futureWaypoints,
+		RouteEndsShort: endsShort,
+		ToController:   s.State.PrimaryPositionForTCW(tcw),
 	})
 	return nil
 }
