@@ -227,6 +227,17 @@ func (p *EnrouteSquawkCodePool) NumAvailable() int {
 	return p.Available.Count()
 }
 
+// Exclude takes the codes in the given ranges out of the pool for good, as
+// if it had never had them: it doesn't hand them out or take them back.
+func (p *EnrouteSquawkCodePool) Exclude(ranges [][2]Squawk) {
+	for _, r := range ranges {
+		for sq := r[0]; sq <= r[1]; sq++ {
+			_ = p.Initial.Take(int(sq))
+			_ = p.Available.Take(int(sq))
+		}
+	}
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // LocalSquawkCodePool
 
@@ -539,6 +550,19 @@ func (p *LocalSquawkCodePool) Return(sq Squawk) error {
 		}
 	}
 	return fmt.Errorf("returned code %s not in any pool", sq)
+}
+
+// Exclude takes the codes in the given ranges out of every pool for good,
+// as if they had never had them. A code can still be given explicitly.
+func (p *LocalSquawkCodePool) Exclude(ranges [][2]Squawk) {
+	for _, pool := range p.Pools {
+		for _, r := range ranges {
+			for sq := r[0]; sq <= r[1]; sq++ {
+				_ = pool.Initial.Take(int(sq))
+				_ = pool.Available.Take(int(sq))
+			}
+		}
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////

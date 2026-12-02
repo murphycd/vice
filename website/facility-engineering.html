@@ -6061,6 +6061,19 @@
                 </thead>
                 <tbody>
                   <tr>
+                    <td>"beacon_codes"</td>
+                    <td>Array of strings</td>
+                    <td>(<i>Optional</i>) Beacon codes the airport's VFR aircraft squawk instead of 1200, for VFR traffic
+                      that another facility works on its own codes, such as Toronto Center's VFRs near the border.
+                      Each string is a single code or an inclusive range of codes.
+                      Example: <code>["5301-5377", "5501-5577"]</code>.
+                      Each VFR departure and traffic pattern aircraft from the airport squawks one of these codes that no other
+                      aircraft is squawking or assigned; codes ending in 00 are skipped, and once all of them are in use, new
+                      VFRs squawk 1200.
+                      <i>vice</i> doesn't assign these codes to flight plans, and VFRs squawking them don't call for flight following.
+                      Special purpose codes such as 7700 aren't allowed.</td>
+                  </tr>
+                  <tr>
                     <td>"random_routes"</td>
                     <td>Object</td>
                     <td><p>Specifies that the airport should have VFR departures that fly to one of the other VFR airports
