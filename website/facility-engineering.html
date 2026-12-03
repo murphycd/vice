@@ -1589,7 +1589,9 @@
                                 <td>If specified, lists the airports whose altimeters are displayed in the SSA list
                                   for controllers in this area. Overridden by per-controller
                                   <code>"altimeters"</code> and overrides the facility-level
-                                  <code>"facility_adaptations"."lists"."ssa"."altimeters"</code> setting.</td>
+                                  <code>"facility_adaptations"."lists"."ssa"."altimeters"</code> setting.
+                                  In an ERAM facility, a new sim's ALTIM SET starts with these airports when none
+                                  of the positions the user holds has its own <code>"altimeters"</code>.</td>
                               </tr>
                               <tr>
                                 <td>"altitude_range"</td>
@@ -1821,7 +1823,10 @@
                                 <td>If specified, lists the airports whose altimeters are displayed in the SSA list
                                   for this controller. Takes priority over the facility-level
                                   <code>"facility_adaptations"."lists"."ssa"."altimeters"</code> setting
-                                  and the automatic default.</td>
+                                  and the automatic default.
+                                  In an ERAM facility, a new sim's ALTIM SET starts with these airports, in this
+                                  order; when the user holds several positions, their lists are merged, each
+                                  airport after the one before it in its own list.</td>
                               </tr>
                               <tr>
                                 <td>"altitude_limits"</td>
