@@ -294,6 +294,36 @@ func TestValidateAdaptationNullEntries(t *testing.T) {
 	}
 }
 
+// An ERAM facility's adapted altimeters must be airports in the database.
+// STARS's are left as they were.
+func TestValidateAdaptationAltimeters(t *testing.T) {
+	for _, isARTCC := range []bool{false, true} {
+		fc := &FacilityConfig{ControlPositions: map[TCP]*av.Controller{"20": {Area: "2"}, "21": {Area: "2"}}}
+		fa := &fc.FacilityAdaptation
+		fa.Configurations = map[string]*FacilityConfiguration{}
+		fa.Positions = map[ControlPosition]*PositionAdaptation{
+			"20": {Altimeters: []av.ICAOAirportCode{"KDTW", "CYQG", "KDTWX"}},
+			"21": {Altimeters: []av.ICAOAirportCode{"KCLE"}},
+		}
+		fa.Areas = map[string]*AreaAdaptation{"2": {Altimeters: []av.ICAOAirportCode{"KMTC", "KXYZW"}}}
+
+		var e util.ErrorLogger
+		fc.validateAdaptation(isARTCC, &e)
+
+		errs := e.String()
+		for _, ap := range []string{"KDTWX", "KXYZW"} {
+			if strings.Contains(errs, `"`+ap+`" unknown`) != isARTCC {
+				t.Errorf("ARTCC %v: %s reported %v: %s", isARTCC, ap, !isARTCC, errs)
+			}
+		}
+		for _, ap := range []string{"KDTW", "CYQG", "KCLE", "KMTC"} {
+			if strings.Contains(errs, `"`+ap+`"`) {
+				t.Errorf("ARTCC %v: %s reported: %s", isARTCC, ap, errs)
+			}
+		}
+	}
+}
+
 // The conflict alert floor defaults to 6,000' and may not be negative.
 func TestConflictAlertFloor(t *testing.T) {
 	var fa FacilityAdaptation

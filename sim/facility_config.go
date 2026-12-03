@@ -722,9 +722,23 @@ func (fc *FacilityConfig) validateERAMAdaptation(e *util.ErrorLogger) {
 	// Pseudo-ERAM coordination adaptation.
 	enroute.Validate(fa.ArtsCoordination, fa.Restrictions, e)
 
+	// The ALTIM SET starts with these stations and asks for their METAR.
+	checkAltimeters := func(stations []av.ICAOAirportCode) {
+		for _, ap := range stations {
+			if err := db.CheckAirport("altimeters", ap); err != nil {
+				e.Error(err)
+			}
+		}
+	}
 	for tcp, config := range fa.Positions {
 		e.Push(fmt.Sprintf("controllers[%s]", tcp))
 		config.AltitudeLimits.Validate(e)
+		checkAltimeters(config.Altimeters)
+		e.Pop()
+	}
+	for areaNum, ac := range fa.Areas {
+		e.Push(fmt.Sprintf("areas[%s]", areaNum))
+		checkAltimeters(ac.Altimeters)
 		e.Pop()
 	}
 
