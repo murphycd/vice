@@ -39,6 +39,10 @@ type Group struct {
 	InboundFlows       map[string]*av.InboundFlow `json:"inbound_flows"`
 	VFRReportingPoints []av.VFRReportingPoint     `json:"vfr_reporting_points"`
 
+	// VirtualControllerRules say what virtual controllers do when a pilot
+	// calls them, in every scenario of the group, after a scenario's own.
+	VirtualControllerRules []sim.VirtualControllerRule `json:"virtual_controller_rules,omitempty"`
+
 	HistoricalScenario bool `json:"historical_scenario,omitempty"`
 
 	AllowFixRedefinitions bool `json:"allow_fix_redefinitions"`
@@ -136,6 +140,20 @@ func (sg *Group) resolveController(tcp sim.TCP) sim.TCP {
 		}
 	}
 	return tcp
+}
+
+// validateVirtualControllerRules checks rules, given in the group or one of
+// its scenarios, and resolves the positions they name.
+func (sg *Group) validateVirtualControllerRules(rules []sim.VirtualControllerRule, e *util.ErrorLogger) {
+	sim.ValidateVirtualControllerRules(rules, sg.resolveController,
+		func(tcp sim.TCP) bool { return sg.FacilityConfig.ControlPositions[tcp] != nil },
+		func(ap av.ICAOAirportCode) bool {
+			if _, ok := sg.Airports[ap]; ok {
+				return true
+			}
+			_, ok := db.DB.LookupICAOAirport(ap)
+			return ok
+		}, e)
 }
 
 // resolveControllerRefs walks all airports and inbound flows, resolving

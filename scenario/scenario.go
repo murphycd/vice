@@ -50,6 +50,10 @@ type Scenario struct {
 
 	Airspace map[sim.TCP][]string `json:"airspace"`
 
+	// VirtualControllerRules say what virtual controllers do when a pilot
+	// calls them; they are tried before the group's.
+	VirtualControllerRules []sim.VirtualControllerRule `json:"virtual_controller_rules,omitempty"`
+
 	Description      string                `json:"description,omitempty"`
 	DepartureRunways []sim.DepartureRunway `json:"departure_runways,omitempty"`
 	ArrivalRunways   []sim.ArrivalRunway   `json:"arrival_runways,omitempty"`

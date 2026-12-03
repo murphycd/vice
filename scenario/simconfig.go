@@ -6,6 +6,7 @@ package scenario
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/mmp/vice/nav"
 	"github.com/mmp/vice/sim"
@@ -75,6 +76,7 @@ func (sg *Group) NewSimConfiguration(scenarioName string, lc sim.LaunchConfig) (
 		ControllerConfiguration:    &sc.ControllerConfiguration,
 		ConfigurationId:            sc.ConfigurationString,
 		HandoffIDs:                 sg.FacilityConfig.HandoffIDs,
+		VirtualControllerRules:     slices.Concat(sc.VirtualControllerRules, sg.VirtualControllerRules),
 		ERAMCoordination:           sg.ERAMCoordination,
 	}
 

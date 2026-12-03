@@ -4283,6 +4283,12 @@
                     <td>Name of the ATCT/TRACON that the scenario group is associated with. This is used to show all scenarios for a given ATCT/TRACON together in the UI.</td>
                   </tr>
                   <tr>
+                    <td>"virtual_controller_rules"</td>
+                    <td>Array of objects</td>
+                    <td>(<i>Optional</i>) What simulated controllers do when a pilot calls them, in every scenario of
+                      the group; see <a href="#fe-virtual-controller-rules">virtual controller rules</a>.</td>
+                  </tr>
+                  <tr>
                     <td>"vfr_reporting_points"</td>
                     <td>Array of objects</td>
                     <td><p>Each object specifies a VFR reporting point. VFR aircraft that call for flight following will
@@ -6282,6 +6288,122 @@
                 }
               </pre>
             </section><!--//section-->
+            <section class="docs-section" id="fe-virtual-controller-rules">
+              <h2 class="section-heading">Virtual Controller Rules</h2>
+              <p>When a pilot calls a simulated controller, that controller sends a departure on course: it climbs it
+                to its cruise altitude, cancels its assigned speed and turns it to its exit. Everything else is left
+                as it was. A scenario group, or a scenario, may say otherwise with "virtual_controller_rules", an
+                array of rules. When a pilot calls a simulated controller the scenario's rules are tried in order,
+                then the group's, and the first whose "when" holds is carried out, 10 to 25 seconds after the call.
+                If none holds, the controller does what it does without rules. A rule whose "do" is empty does
+                nothing, so it keeps the aircraft it matches from being sent on course.</p>
+              <p>Each member of "when" that is given must hold; a list holds when any of its entries does.</p>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Element</th>
+                    <th>Type</th>
+                    <th>Description</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>"controllers"</td>
+                    <td>Array of strings</td>
+                    <td>The simulated controllers the rule is for: control positions, <code>"tracon"</code> for any
+                      TRACON position or <code>"center"</code> for any center sector.</td>
+                  </tr>
+                  <tr>
+                    <td>"from"</td>
+                    <td>Array of strings</td>
+                    <td>Who switched the pilot to the controller: <code>"human"</code>, <code>"virtual"</code>,
+                      <code>"none"</code> (the pilot was talking to nobody), or control positions.</td>
+                  </tr>
+                  <tr>
+                    <td>"aircraft"</td>
+                    <td>Array of strings</td>
+                    <td>What the scenario launched the aircraft as: <code>"departure"</code>, <code>"arrival"</code>
+                      or <code>"overflight"</code>.</td>
+                  </tr>
+                  <tr>
+                    <td>"filed_as"</td>
+                    <td>Array of strings</td>
+                    <td>The type of flight of its flight plan, the same words. An overflight takes it from its
+                      <code>"flight_type"</code>.</td>
+                  </tr>
+                  <tr>
+                    <td>"vertical"</td>
+                    <td>Array of strings</td>
+                    <td>What it is doing when it calls: <code>"climbing"</code>, <code>"descending"</code> or
+                      <code>"level"</code> (flying to an altitude within 100 feet of where it is).</td>
+                  </tr>
+                  <tr>
+                    <td>"departure_airports", "arrival_airports"</td>
+                    <td>Arrays of strings</td>
+                    <td>The airports its flight plan departs or lands at.</td>
+                  </tr>
+                  <tr>
+                    <td>"before_descent"</td>
+                    <td>Boolean</td>
+                    <td>If true, holds only while the aircraft is farther from its arrival airport than a descent
+                      from its cruise altitude takes, three miles for every thousand feet.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p>"do" says what the controller does:</p>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Element</th>
+                    <th>Type</th>
+                    <th>Description</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>"altitude"</td>
+                    <td>String or number</td>
+                    <td><code>"cruise"</code> climbs an aircraft below its cruise altitude to it (a departure via its
+                      SID; any other aircraft is assigned it), unless its route's altitude actions govern its
+                      altitude. <code>"last_restriction"</code> descends it to the last altitude restriction on its
+                      route if that is below both the aircraft and the altitude it is flying to: put the altitude an
+                      approach control would descend it to on the route's last fix. A number assigns that many
+                      feet.</td>
+                  </tr>
+                  <tr>
+                    <td>"course"</td>
+                    <td>String</td>
+                    <td><code>"now"</code> turns an aircraft on a heading back to its route: to its exit if it has
+                      one, otherwise to the end of the route leg it is closest to. <code>"clear_of_airspace"</code>
+                      waits until it is clear of the <a href="#fe-airspace">airspace</a> of the human controller who
+                      switched it (1,000 feet above or below a volume, or 2.5 NM outside it; ten minutes at most):
+                      a controller may climb an aircraft handed to it at once, but not turn it until then. An
+                      aircraft not on a heading is already on course. Without "course" it is not turned.</td>
+                  </tr>
+                  <tr>
+                    <td>"cancel_speed"</td>
+                    <td>Boolean</td>
+                    <td>If true, cancels the speed a controller assigned it.</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p>For example, these rules have an approach control descend an overflight filed as an arrival that
+                you switch to it, and have any controller climb an overflight filed as a departure that is not yet
+                near its destination, turning it once it is out of your airspace:</p>
+              <pre>
+"virtual_controller_rules": [
+  {
+    "when": { "controllers": ["tracon"], "from": ["human"], "aircraft": ["overflight"], "filed_as": ["arrival"] },
+    "do": { "altitude": "last_restriction" }
+  },
+  {
+    "when": { "aircraft": ["overflight"], "filed_as": ["departure"], "vertical": ["climbing", "level"],
+              "before_descent": true },
+    "do": { "altitude": "cruise", "course": "clear_of_airspace", "cancel_speed": true }
+  }
+]
+              </pre>
+            </section><!--//section-->
             <section class="docs-section" id="fe-scenarios">
               <h2 class="section-heading">Scenarios</h2>
               <p>Scenarios pull together components from the definitions in scenario groups in order to present specific
@@ -6555,6 +6677,13 @@
                     <td>"vfr_rate_scale"</td>
                     <td>Number</td>
                     <td>Scale factor to adjust the rate of distractor VFR launches in the scenario. Set to 0 for none.</td>
+                  </tr>
+                  <tr>
+                    <td>"virtual_controller_rules"</td>
+                    <td>Array of objects</td>
+                    <td>(<i>Optional</i>) What simulated controllers do when a pilot calls them in this scenario,
+                      tried before the scenario group's; see <a href="#fe-virtual-controller-rules">virtual controller
+                      rules</a>.</td>
                   </tr>
                   <tr>
                     <td>"wind"</td>

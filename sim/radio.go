@@ -155,6 +155,7 @@ type PendingContact struct {
 	HasQueuedEmergency     bool                      // For departures: trigger emergency after contact
 	PrebuiltTransmission   *speech.RadioTransmission // For emergency transmissions: pre-built message
 	ATIS                   string                    // For arrivals: the ATIS letter the pilot reports, if any
+	From                   ControlPosition           // Position the aircraft was talking to, if any
 }
 
 // PilotTransmission is what a pilot who has called a controller says,
@@ -572,10 +573,15 @@ func (s *Sim) processVirtualControllerContacts() {
 					return true // not ready yet; leave it in the slice
 				}
 
-				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && ac.IsDeparture() {
-					// For departures contacting virtual controllers, enqueue climbing to
-					// cruise altitude.
-					s.enqueueDepartOnCourse(ac.ADSBCallsign)
+				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok {
+					if i, rule := s.virtualControllerRule(ac, ControlPosition(tcp), pc.From); rule != nil {
+						// The scenario says what this controller does
+						s.enqueueVirtualControllerRule(ac, i, pc.From)
+					} else if ac.IsDeparture() {
+						// For departures contacting virtual controllers, enqueue climbing to
+						// cruise altitude.
+						s.enqueueDepartOnCourse(ac.ADSBCallsign)
+					}
 				}
 				// In any case, we can drop it from the pending contacts slice.
 				return false
@@ -608,6 +614,7 @@ func (s *Sim) enqueueControllerContact(ac *Aircraft, tcp TCP, fromPos ControlPos
 		ReadyTime:    s.State.SimTime.Add(max(switchDelay+listenDelay-delayReduction, 0)),
 		Type:         ac.checkInTransmissionType(),
 		ATIS:         s.atisToReport(ac, tcp, fromPos),
+		From:         fromPos,
 	})
 }
 
