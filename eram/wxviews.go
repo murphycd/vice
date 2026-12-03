@@ -129,7 +129,7 @@ func (ep *Scope) altimRow(ctx *scope.Context, icao av.ICAOAirportCode) Row {
 	font := ep.ERAMFont(ps.AltimSet.Font)
 	color := ep.viewTextColor(ps.AltimSet.Bright)
 
-	displayID := db.AirportDisplayId(icao)
+	displayID := stationID(icao)
 	metar, hasMetar := ctx.Client.State.METAR[icao]
 	if !hasMetar {
 		return Row{TearOff: string(icao), Body: fmt.Sprintf("%-4s   -M-  ", displayID)}
@@ -163,6 +163,17 @@ func altimUnderlineSpan(font *renderer.Font, line, altField string) (x0, x1 floa
 	shown := strings.Join(strings.Fields(line), " ")
 	x0 = font.LayoutBounds(shown[:strings.LastIndex(shown, altField)], 0).Width()
 	return x0, x0 + font.LayoutBounds(altField, 0).Width()
+}
+
+// stationID returns how ERAM shows a weather station, which is in three
+// characters: an airport's FAA identifier, and a Canadian airport's ICAO
+// indicator without its C (YHM for CYHM).
+func stationID(icao av.ICAOAirportCode) string {
+	id := db.AirportDisplayId(icao)
+	if len(id) == 4 && id[0] == 'C' && id == string(icao) {
+		return id[1:]
+	}
+	return id
 }
 
 // altimMetarForDisplay returns the formatted METAR data for display, extracting
@@ -290,7 +301,7 @@ func (ep *Scope) removeWXReportStation(idx int) {
 
 // wxRow returns a station's entry in the WX REPORT view.
 func wxRow(ctx *scope.Context, icao av.ICAOAirportCode) Row {
-	return Row{TearOff: string(icao), Label: db.AirportDisplayId(icao), Body: wxMetarBody(ctx, icao)}
+	return Row{TearOff: string(icao), Label: stationID(icao), Body: wxMetarBody(ctx, icao)}
 }
 
 // wxMetarBody returns the row body text for a station: the wrappable METAR
@@ -357,6 +368,12 @@ func lookupCommandAirport(airport string) (av.ICAOAirportCode, bool) {
 	}
 	if ap, ok := db.DB.LookupICAOAirport(av.ICAOAirportCode(airport)); ok {
 		return ap.Id, true
+	}
+	// A Canadian station is typed as ERAM shows it, without its C.
+	if len(airport) == 3 {
+		if ap, ok := db.DB.LookupICAOAirport(av.ICAOAirportCode("C" + airport)); ok {
+			return ap.Id, true
+		}
 	}
 	return "", false
 }
