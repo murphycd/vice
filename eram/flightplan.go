@@ -129,9 +129,25 @@ func formatRoute(fp *sim.FlightPlan, loc av.Locator) string {
 		if i > 0 {
 			b.WriteString(util.Select(isPoint(route[i-1]) && isPoint(s), "..", "."))
 		}
-		b.WriteString(s)
+		b.WriteString(airportId(s))
 	}
 	return b.String()
+}
+
+// airportId returns how ERAM shows id when it names an airport: by its
+// ICAO location indicator, four letters, or by its FAA identifier when it
+// has none. The database keys such an airport by the FAA identifier with a
+// K in front, as K1G1 for 1G1, which is no ICAO indicator. Anything else
+// is returned unchanged.
+func airportId(id string) string {
+	if !strings.ContainsAny(id, "0123456789") {
+		return id
+	}
+	icao := av.ICAOAirportCode(id)
+	if _, ok := db.ICAOAirportToFAA(icao); !ok {
+		return id
+	}
+	return db.AirportDisplayId(icao)
 }
 
 ///////////////////////////////////////////////////////////////////////////
