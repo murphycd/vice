@@ -557,10 +557,6 @@ func (s *Sim) waitingContact(tcw TCW, ac *Aircraft) *PendingContact {
 	return best
 }
 
-// processVirtualControllerContacts handles pending contacts for virtual
-// controllers. Human controllers hear theirs when their clients play and
-// report them, but virtual controllers have no client, so we process their
-// contacts here in the update loop.
 // filedAsDeparture reports whether ac is a departure or a scenario
 // overflight whose flight plan says it is one, as an overflight that
 // starts climbing out of an airport outside the sim does. A virtual
@@ -574,6 +570,35 @@ func (s *Sim) filedAsDeparture(ac *Aircraft) bool {
 	return fp != nil && fp.TypeOfFlight == av.FlightTypeDeparture
 }
 
+// descentNMPerThousandFeet is the distance a descent takes, three miles for
+// each thousand feet.
+const descentNMPerThousandFeet = 3
+
+// wantsFiledAltitude reports whether an aircraft filed as a departure
+// still wants its filed altitude when it calls a virtual controller. An
+// overflight does not when it is descending or when its destination is
+// closer than a descent from that altitude takes: it left a nearby
+// airport and is on its way down, as a Toronto departure to Detroit is
+// once a controller has started it down for the arrival.
+func (s *Sim) wantsFiledAltitude(ac *Aircraft) bool {
+	if ac.IsDeparture() {
+		return true
+	}
+	if target, _, _ := ac.Nav.TargetAltitude(); target < ac.Altitude()-100 {
+		return false
+	}
+	fs := &ac.Nav.FlightState
+	if fs.ArrivalAirportLocation.IsZero() {
+		return true
+	}
+	descent := (float32(ac.CruiseAltitude) - fs.ArrivalAirportElevation) / 1000 * descentNMPerThousandFeet
+	return math.NMDistance2LL(fs.Position, fs.ArrivalAirportLocation) > descent
+}
+
+// processVirtualControllerContacts handles pending contacts for virtual
+// controllers. Human controllers hear theirs when their clients play and
+// report them, but virtual controllers have no client, so we process their
+// contacts here in the update loop.
 func (s *Sim) processVirtualControllerContacts() {
 	for tcp, contacts := range util.SortedMap(s.PendingContacts) {
 		if !s.isVirtualController(tcp) {
@@ -586,7 +611,7 @@ func (s *Sim) processVirtualControllerContacts() {
 					return true // not ready yet; leave it in the slice
 				}
 
-				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && s.filedAsDeparture(ac) {
+				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && s.filedAsDeparture(ac) && s.wantsFiledAltitude(ac) {
 					// For departures contacting virtual controllers, enqueue climbing to
 					// cruise altitude. One a human handed off goes back on course
 					// once out of that controller's airspace.

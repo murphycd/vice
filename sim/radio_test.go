@@ -1181,3 +1181,61 @@ func TestVirtualControllerTurnsOnceOutOfHumanAirspace(t *testing.T) {
 		})
 	}
 }
+
+// TestVirtualControllerLeavesArrivingFiledDepartureDown checks that an
+// overflight filed as a departure is not climbed back to its filed altitude
+// by the virtual controller a human hands it to once it is on its way down:
+// while it is descending, or when its destination is closer than a descent
+// from that altitude takes.
+func TestVirtualControllerLeavesArrivingFiledDepartureDown(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		alt      float32 // altitude when handed off
+		assigned float32
+		destNM   float32 // distance to the destination
+		climb    bool
+	}{
+		{name: "descending", alt: 15000, assigned: 11000, destNM: 300},
+		{name: "level within its descent", alt: 22000, assigned: 22000, destNM: 60},
+		{name: "level short of its descent", alt: 22000, assigned: 22000, destNM: 200, climb: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStripTestSim()
+			ac := MakeTestAircraft("EDV1", "13L")
+			ac.TypeOfFlight = av.FlightTypeOverflight
+			ac.CruiseAltitude = 26000
+			ac.ControllerFrequency = "2A"
+			ac.Nav.Approach = nav.Approach{}
+			ac.Nav.Perf = db.DB.AircraftPerformance["CRJ9"]
+			ac.Nav.FlightState.Altitude = tc.alt
+			ac.Nav.FlightState.ArrivalAirportLocation = math.Point2LL{0, (5 - tc.destNM) / 60}
+			ac.Nav.FlightState.ArrivalAirportElevation = 600
+			for i, fix := range []string{"ONE", "TWO", "THREE"} {
+				ac.Nav.Waypoints = append(ac.Nav.Waypoints,
+					av.Waypoint{Fix: fix, Location: math.Point2LL{0, -float32(10*i) / 60}})
+			}
+			alt, hdg := tc.assigned, math.MagneticHeading(270)
+			ac.Nav.Altitude = nav.Altitude{Assigned: &alt}
+			ac.Nav.Heading = nav.Heading{Assigned: &hdg}
+			ac.AssociateFlightPlan(&FlightPlan{ACID: "EDV1", TypeOfFlight: av.FlightTypeDeparture, TrackingController: "14"})
+			s.Aircraft[ac.ADSBCallsign] = ac
+
+			s.contactController("A", ac, "14", 0)
+			s.State.SimTime = s.State.SimTime.Add(20 * time.Second)
+			s.processFutureFrequencyChanges()
+			s.processVirtualControllerContacts()
+			s.State.SimTime = s.State.SimTime.Add(30 * time.Second)
+			s.processFutureOnCourse()
+
+			want := util.Select(tc.climb, float32(26000), tc.assigned)
+			if got := ac.Nav.Altitude.Assigned; got == nil {
+				t.Errorf("no assigned altitude, want %v", want)
+			} else if *got != want {
+				t.Errorf("assigned altitude %v, want %v", *got, want)
+			}
+			if tc.climb != (ac.Nav.DeferredNavHeading != nil) {
+				t.Errorf("going back on course %v, want %v", ac.Nav.DeferredNavHeading != nil, tc.climb)
+			}
+		})
+	}
+}
