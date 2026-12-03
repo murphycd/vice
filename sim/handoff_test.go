@@ -739,3 +739,81 @@ func TestContactVirtualControllerEndsUploadedTrace(t *testing.T) {
 		})
 	}
 }
+
+// TestSendRouteCoordinates checks that QU draws the route through each of
+// its points and not only those in the navigation database. None of the
+// points here are in it, as with the latitude and longitude points and FRDs
+// of filed routes.
+func TestSendRouteCoordinates(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	ac.Nav.FlightState.GS = 240 // 4nm a minute
+	sub := s.eventStream.Subscribe()
+	defer sub.Unsubscribe()
+	coords := func(minutes int) []math.Point2LL {
+		t.Helper()
+		if err := s.SendRouteCoordinates(E2ETCW(), "AAL123", minutes); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range sub.Get() {
+			if e.Type == FixCoordinatesEvent {
+				return e.WaypointInfo
+			}
+		}
+		t.Fatalf("QU %d posted no route coordinates", minutes)
+		return nil
+	}
+
+	// The aircraft is on its route, so the line starts at the target.
+	start := ac.Nav.FlightState.Position
+	route := util.MapSlice(ac.Nav.Waypoints, func(wp av.Waypoint) math.Point2LL { return wp.Location })
+	if got := coords(-1); !slices.Equal(got, append([]math.Point2LL{start}, route...)) {
+		t.Errorf("QU /M drew %v, want the target and the whole route %v", got, route)
+	}
+
+	// Two minutes is 8nm: 5nm to ONE, then a mile on to each of TWO, THREE
+	// and FOUR, where the line ends.
+	got := coords(2)
+	if len(got) != 5 || got[0] != start || !slices.Equal(got[1:4], route[:3]) ||
+		math.NMDistance2LL(got[4], route[3]) > 0.05 {
+		t.Errorf("QU 2 drew %v, want ONE TWO THREE and the end at FOUR %v", got, route[3])
+	}
+
+	// With a filed true airspeed the line is timed by it, in calm air the
+	// same 4nm a minute, once three minutes have faded out the radar ground
+	// speed.
+	ac.FlightPlan.CruiseSpeed = 240
+	ac.Nav.FlightState.GS = 240
+	if got = coords(2); len(got) != 5 || math.NMDistance2LL(got[4], route[3]) > 0.05 {
+		t.Errorf("QU 2 at a filed 240 knots drew %v, want the end at FOUR %v", got, route[3])
+	}
+
+	// A radar 480 knots fading to a filed 240 over three minutes is 480-80t
+	// knots t minutes along: 7.33nm in the first minute, a third of a mile
+	// past THREE.
+	ac.Nav.FlightState.GS = 480
+	want := math.Offset2LL(route[2], 180, 1./3)
+	if got = coords(1); len(got) != 5 || math.NMDistance2LL(got[4], want) > 0.1 {
+		t.Errorf("QU 1 from a radar 480 knots drew %v, want the end at %v", got, want)
+	}
+}
+
+// TestWindGroundSpeed checks the ground speed along a course for winds
+// from ahead, behind and the side.
+func TestWindGroundSpeed(t *testing.T) {
+	knots := func(east, north float32) [2]float32 { return [2]float32{east / 3600, north / 3600} }
+	for _, c := range []struct {
+		course math.TrueHeading
+		wind   [2]float32
+		want   float32
+	}{
+		{90, knots(0, 0), 400},
+		{90, knots(50, 0), 450},  // a west wind is a tailwind eastbound
+		{270, knots(50, 0), 350}, // and a headwind westbound
+		{0, knots(240, 0), 320},  // a crosswind costs the crab, sqrt(400^2-240^2)
+		{0, knots(0, -500), 1},   // never less than a knot
+	} {
+		if got := windGroundSpeed(400, c.course, c.wind); math.Abs(got-c.want) > 0.5 {
+			t.Errorf("course %v, wind %v: ground speed %v, want %v", c.course, c.wind, got, c.want)
+		}
+	}
+}

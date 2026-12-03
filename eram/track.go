@@ -68,7 +68,10 @@ type TrackState struct {
 }
 
 type aircraftFixCoordinates struct {
-	coords     []math.Point2LL
+	coords []math.Point2LL
+	// fromTarget draws the line from the target to the first point. A QU
+	// route line starts on the route instead, at its first point.
+	fromTarget bool
 	deleteTime sim.Time
 }
 
@@ -180,6 +183,7 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 			}
 			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
 				coords:     coords,
+				fromTarget: true,
 				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
 			}
 		}
@@ -826,13 +830,13 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		}
 		color := ep.datablockBrightness(ctx, *trk).ScaleRGB(colors.yellow)
 
-		// Convert aircraft position to window coordinates
-		acWindowPos := transforms.WindowFromLatLongP(state.Track.Location)
 		if len(info.coords) == 0 {
 			continue
 		}
-		firstFixWindowPos := transforms.WindowFromLatLongP(info.coords[0])
-		ld.AddLine(acWindowPos, firstFixWindowPos, color) // draw a line from the AC to the first fix
+		if info.fromTarget {
+			ld.AddLine(transforms.WindowFromLatLongP(state.Track.Location),
+				transforms.WindowFromLatLongP(info.coords[0]), color)
+		}
 
 		for i, coordinate := range info.coords {
 			if i+1 >= len(info.coords) {
