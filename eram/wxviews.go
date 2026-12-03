@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
@@ -160,11 +161,19 @@ func (ep *Scope) removeAltimSetEntry(idx int) {
 	ep.AltimSetAirports = ep.AltimSetAirports[:n]
 }
 
+// The age of an altimeter report: past altimStaleAge its observation time
+// is underlined, and past altimTooOldAge, the "too old to use" time whose
+// default is 120 minutes, its setting shows -M- (TI 6110.100 4.2.1.1.2).
+const (
+	altimStaleAge  = 65 * time.Minute
+	altimTooOldAge = 120 * time.Minute
+)
+
 // altimRow builds one ALTIM SET row from an airport's METAR (or a missing-data
-// placeholder). The altimeter portion is underlined via AfterDraw when below
-// the standard 29.92 inHg. The tear-off bar and row color are filled in by
-// the View; this function just constructs the row text and the AfterDraw
-// underline.
+// placeholder). A setting below 29.92 inHg and the time of a stale report
+// are underlined via AfterDraw. The tear-off bar and row color are filled in
+// by the View; this function just constructs the row text and the AfterDraw
+// underlines.
 func (ep *Scope) altimRow(ctx *scope.Context, icao av.ICAOAirportCode) Row {
 	ps := ep.currentPrefs()
 	font := ep.ERAMFont(ps.AltimSet.Font)
@@ -175,7 +184,7 @@ func (ep *Scope) altimRow(ctx *scope.Context, icao av.ICAOAirportCode) Row {
 	if !hasMetar {
 		return Row{TearOff: string(icao), Body: fmt.Sprintf("%-4s   -M-  ", displayID)}
 	}
-	timeStr, altStr, altRaw := altimMetarForDisplay(metar)
+	timeStr, altStr, underlined := altimEntry(metar, ctx.Client.State.SimTime.Time())
 	prefix := fmt.Sprintf("%-4s  ", displayID)
 	timeField := fmt.Sprintf("%4s", timeStr)
 	mid := " "
@@ -183,27 +192,54 @@ func (ep *Scope) altimRow(ctx *scope.Context, icao av.ICAOAirportCode) Row {
 	line := prefix + timeField + mid + altField + "  "
 
 	row := Row{TearOff: string(icao), Body: line}
-	if altRaw > 0 && altRaw < 2992 && altStr != "..." {
-		x0, x1 := altimUnderlineSpan(font, line, altField)
+	if len(underlined) > 0 {
+		var spans [][2]float32
+		for _, f := range underlined {
+			x0, x1 := altimFieldSpan(font, line, f)
+			spans = append(spans, [2]float32{x0, x1})
+		}
 		// Position the underline 2px below the ink bottom of the digits so it
 		// tracks the actual glyph descent across font sizes.
-		inkBottom := font.InkBounds(altField, 0).P0[1]
+		inkBottom := font.InkBounds(timeField, 0).P0[1]
 		row.AfterDraw = func(_ math.Extent2D, bodyOrigin [2]float32, b *ViewBuilders) {
 			uy := bodyOrigin[1] + inkBottom - 2
-			b.Ld.AddLine([2]float32{bodyOrigin[0] + x0, uy}, [2]float32{bodyOrigin[0] + x1, uy}, color)
+			for _, s := range spans {
+				b.Ld.AddLine([2]float32{bodyOrigin[0] + s[0], uy}, [2]float32{bodyOrigin[0] + s[1], uy}, color)
+			}
 		}
 	}
 	return row
 }
 
-// altimUnderlineSpan returns where the underline of a low altimeter
-// setting starts and ends, from the start of the row's body: under
-// altField, the row's last field, as the view draws line, which collapses
-// each run of spaces to one (wrapWords).
-func altimUnderlineSpan(font *renderer.Font, line, altField string) (x0, x1 float32) {
-	shown := strings.Join(strings.Fields(line), " ")
-	x0 = font.LayoutBounds(shown[:strings.LastIndex(shown, altField)], 0).Width()
-	return x0, x0 + font.LayoutBounds(altField, 0).Width()
+// altimEntry returns an ALTIM SET entry's time and setting at now, and which
+// of the row's fields (0 id, 1 time, 2 setting) are underlined: the time of
+// a stale report, and a setting below 29.92. A report too old to use shows
+// -M- for its setting.
+func altimEntry(metar wx.METAR, now time.Time) (timeStr, altStr string, underlined []int) {
+	timeStr, altStr, altRaw := altimMetarForDisplay(metar)
+	age := now.Sub(metar.Time)
+	tooOld := age > altimTooOldAge
+	if tooOld {
+		altStr = "-M-"
+	}
+	if age > altimStaleAge {
+		underlined = append(underlined, 1)
+	}
+	if !tooOld && altRaw > 0 && altRaw < 2992 && altStr != "..." {
+		underlined = append(underlined, 2)
+	}
+	return timeStr, altStr, underlined
+}
+
+// altimFieldSpan returns where the n'th field of line starts and ends, from
+// the start of the row's body, as the view draws line, which collapses each
+// run of spaces to one (wrapWords).
+func altimFieldSpan(font *renderer.Font, line string, n int) (x0, x1 float32) {
+	fields := strings.Fields(line)
+	if n > 0 {
+		x0 = font.LayoutBounds(strings.Join(fields[:n], " ")+" ", 0).Width()
+	}
+	return x0, x0 + font.LayoutBounds(fields[n], 0).Width()
 }
 
 // stationID returns how ERAM shows a weather station, which is in three

@@ -757,25 +757,41 @@ func (s *Sim) updateState() {
 
 		s.processInterfacilityVFR(s.State.SimTime)
 
-		// Advance METAR: drop old entries when sim time passes the next one's report time
-		for ap, metar := range s.METAR {
-			for len(metar) > 1 && s.State.SimTime.Time().After(metar[1].Time) {
-				metar = metar[1:]
+		s.advanceMETAR()
+	}
+}
+
+// advanceMETAR drops each airport's old reports once sim time passes the
+// next one's report time.
+func (s *Sim) advanceMETAR() {
+	for ap, metar := range s.METAR {
+		// Only a day of reports is loaded. Once the last is over an hour
+		// old, look for later ones, at most once an hour so that a
+		// station that stopped reporting stays a gap.
+		if now := s.State.SimTime.Time(); len(metar) == 1 && now.Sub(metar[0].Time) > time.Hour &&
+			now.After(s.metarRecheck[ap]) {
+			if s.metarRecheck == nil {
+				s.metarRecheck = make(map[av.ICAOAirportCode]time.Time)
 			}
-			s.METAR[ap] = metar
-			if len(metar) > 0 {
-				if s.State.METAR == nil {
-					s.State.METAR = make(map[av.ICAOAirportCode]wx.METAR)
-				}
-				old := s.State.METAR[ap]
-				if old.Raw != "" && old.Raw != metar[0].Raw {
-					if cur, ok := s.State.ATISLetter[ap]; ok {
-						s.State.ATISLetter[ap] = string(rune((cur[0]-'A'+1)%26 + 'A'))
-						s.ATISChangedTime[ap] = s.State.SimTime
-					}
-				}
-				s.State.METAR[ap] = metar[0]
+			s.metarRecheck[ap] = now.Add(time.Hour)
+			metar = append(metar, s.laterMETAR(ap, metar[0].Time)...)
+		}
+		for len(metar) > 1 && s.State.SimTime.Time().After(metar[1].Time) {
+			metar = metar[1:]
+		}
+		s.METAR[ap] = metar
+		if len(metar) > 0 {
+			if s.State.METAR == nil {
+				s.State.METAR = make(map[av.ICAOAirportCode]wx.METAR)
 			}
+			old := s.State.METAR[ap]
+			if old.Raw != "" && old.Raw != metar[0].Raw {
+				if cur, ok := s.State.ATISLetter[ap]; ok {
+					s.State.ATISLetter[ap] = string(rune((cur[0]-'A'+1)%26 + 'A'))
+					s.ATISChangedTime[ap] = s.State.SimTime
+				}
+			}
+			s.State.METAR[ap] = metar[0]
 		}
 	}
 }

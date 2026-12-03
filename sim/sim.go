@@ -59,6 +59,9 @@ type Sim struct {
 	// traces, if set, records every aircraft's flight; see SetTraces.
 	traces *navtrace.Session
 	METAR  map[av.ICAOAirportCode][]wx.METAR
+	// metarRecheck is when an airport whose loaded reports have run out is
+	// next looked up again; see laterMETAR.
+	metarRecheck map[av.ICAOAirportCode]time.Time
 
 	ATISChangedTime map[av.ICAOAirportCode]Time
 
@@ -471,6 +474,29 @@ func (s *Sim) METARWindow(icao av.ICAOAirportCode) ([]wx.METAR, error) {
 		return nil, nil
 	}
 	return msoa.DecodeWindow(string(icao), s.SimTime().Time(), 24*time.Hour), nil
+}
+
+// metarWindow reads an airport's reports for the d-long window that opens
+// at start from the resources, as DecodeWindow gives them; tests replace it.
+var metarWindow = func(icao av.ICAOAirportCode, start time.Time, d time.Duration) []wx.METAR {
+	apmetar, err := wx.GetMETAR([]av.ICAOAirportCode{icao})
+	if err != nil {
+		return nil
+	}
+	msoa, ok := apmetar[icao]
+	if !ok {
+		return nil
+	}
+	return msoa.DecodeWindow(string(icao), start, d)
+}
+
+// laterMETAR returns the airport's reports after the given time from a
+// day's window starting now: the next day once a sim has run through the
+// day loaded when it started or when the airport was added. The caller holds
+// the sim's lock.
+func (s *Sim) laterMETAR(icao av.ICAOAirportCode, after time.Time) []wx.METAR {
+	w := metarWindow(icao, s.State.SimTime.Time(), 24*time.Hour)
+	return util.FilterSlice(w, func(m wx.METAR) bool { return m.Time.After(after) })
 }
 
 // AddMETAR adds METAR reports for icao so that future state updates carry
