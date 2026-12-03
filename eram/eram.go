@@ -564,9 +564,10 @@ func (ep *Scope) ResetSim(client *client.ControlClient, pl platform.Platform, lg
 	ep.felScroll = ViewScrollState{}
 	clear(ep.DeptListDeleted)
 	ep.deptScroll = ViewScrollState{}
-	// The stations' tear-offs go with them.
+	// The stations' tear-offs go with them; the ALTIM SET starts with the
+	// stations adapted for the new sim's positions.
 	ps := ep.currentPrefs()
-	ep.AltimSetAirports, ps.AltimSet.TearOffs = nil, nil
+	ep.AltimSetAirports, ps.AltimSet.TearOffs = adaptedAltimSetStations(&client.State), nil
 	ep.altimSetScroll = ViewScrollState{}
 	ep.WXReportStations, ps.WX.TearOffs = nil, nil
 	ep.wxScroll = ViewScrollState{}
