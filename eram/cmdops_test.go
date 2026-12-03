@@ -545,3 +545,22 @@ func TestDrawRoute(t *testing.T) {
 			ep.responseArea)
 	}
 }
+
+// ERAM shows a Canadian station without its C, YHM for CYHM, as it shows
+// every station in three characters, and takes it as typed so.
+func TestAltimSetCanadianStation(t *testing.T) {
+	db.InitDB()
+	InitCommands()
+	h := makeTrackTestHarness()
+	h.ctx.Client.State.METAR = map[av.ICAOAirportCode]wx.METAR{"CYHM": {}}
+
+	if _, err, _ := h.ep.tryExecuteUserCommand(h.ctx, "AR YHM", nil, nil); err != nil ||
+		!slices.Equal(h.ep.AltimSetAirports, []av.ICAOAirportCode{"CYHM"}) {
+		t.Errorf("AR YHM: got %q, error %v; want CYHM", h.ep.AltimSetAirports, err)
+	}
+	for icao, want := range map[av.ICAOAirportCode]string{"CYHM": "YHM", "CYXU": "YXU", "KDTW": "DTW", "KERI": "ERI"} {
+		if got := stationID(icao); got != want {
+			t.Errorf("stationID(%s) = %q; want %q", icao, got, want)
+		}
+	}
+}
