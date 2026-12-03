@@ -486,10 +486,23 @@ func (s *Sim) GetTrafficCounts() (ifr, vfr int) {
 }
 
 // FutureOnCourse represents a departure that will be instructed to proceed
-// on its filed route at a future time after the initial climbout delay.
+// on its filed route at a future time after the initial climbout delay, or
+// what a scenario's virtual_controller_rules have a virtual controller do
+// once a pilot has called it.
 type FutureOnCourse struct {
 	ADSBCallsign av.ADSBCallsign
 	Time         Time
+
+	// Do is what the controller does, from the scenario's rule; nil for a
+	// departure sent on course.
+	Do *VirtualControllerAction
+	// From is the human position that handed the aircraft to the virtual
+	// controller, if one did, for a rule whose "course" waits until the
+	// aircraft is clear of that controller's airspace.
+	From ControlPosition
+	// Started is set once the rule's altitude and speed are given and only
+	// the turn on course is still to come.
+	Started bool
 }
 
 func (s *Sim) enqueueDepartOnCourse(callsign av.ADSBCallsign) {
@@ -499,25 +512,36 @@ func (s *Sim) enqueueDepartOnCourse(callsign av.ADSBCallsign) {
 }
 
 func (s *Sim) processFutureOnCourse() {
-	s.FutureOnCourse = util.FilterSliceInPlace(s.FutureOnCourse,
-		func(oc FutureOnCourse) bool {
-			if s.State.SimTime.After(oc.Time) {
-				if ac, ok := s.Aircraft[oc.ADSBCallsign]; ok {
-					s.lg.Info("departing on course", slog.String("adsb_callsign", string(ac.ADSBCallsign)),
-						slog.Int("final_altitude", ac.CruiseAltitude))
-					// Clear temporary altitude, unless the route's altitude
-					// actions govern the aircraft's altitude and it isn't
-					// climbing to cruise.
-					if ac.FlightPlan != nil && !ac.Nav.RouteAltitudeActions {
-						ac.FlightPlan.clearInterimAltitudes()
-					}
-					if s.isVirtualController(ac.ControllerFrequency) {
-						defer ac.commandsFrom(string(ac.ControllerFrequency), false)()
-					}
-					ac.DepartOnCourse(s.State.SimTime, s.lg)
-				}
-				return false
-			}
-			return true
-		})
+	keep := s.FutureOnCourse[:0]
+	for _, oc := range s.FutureOnCourse {
+		if !s.State.SimTime.After(oc.Time) {
+			keep = append(keep, oc)
+		} else if ac, ok := s.Aircraft[oc.ADSBCallsign]; ok && s.futureOnCourse(ac, &oc) {
+			keep = append(keep, oc)
+		}
+	}
+	clear(s.FutureOnCourse[len(keep):])
+	s.FutureOnCourse = keep
+}
+
+// futureOnCourse has the virtual controller instruct ac, and reports
+// whether there is more to come.
+func (s *Sim) futureOnCourse(ac *Aircraft, oc *FutureOnCourse) bool {
+	if s.isVirtualController(ac.ControllerFrequency) {
+		defer ac.commandsFrom(string(ac.ControllerFrequency), false)()
+	}
+	if oc.Do != nil {
+		return s.carryOutVirtualControllerAction(ac, oc)
+	}
+
+	s.lg.Info("departing on course", slog.String("adsb_callsign", string(ac.ADSBCallsign)),
+		slog.Int("final_altitude", ac.CruiseAltitude))
+	// Clear temporary altitude, unless the route's altitude
+	// actions govern the aircraft's altitude and it isn't
+	// climbing to cruise.
+	if ac.FlightPlan != nil && !ac.Nav.RouteAltitudeActions {
+		ac.FlightPlan.clearInterimAltitudes()
+	}
+	ac.DepartOnCourse(s.State.SimTime, s.lg)
+	return false
 }

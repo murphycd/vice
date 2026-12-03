@@ -102,6 +102,8 @@ type Sim struct {
 	FutureFrequencyChanges []FutureFrequencyChange
 	DeferredContacts       map[av.ADSBCallsign]map[ControlPosition]TCP
 	FutureOnCourse         []FutureOnCourse
+	// VirtualControllerRules are the scenario's virtual_controller_rules.
+	VirtualControllerRules []VirtualControllerRule
 	// DeferredOnCourse holds departures that were handed off between two
 	// virtual controllers before their tracks associated; they are sent on
 	// course when association happens.
@@ -277,6 +279,9 @@ type NewSimConfiguration struct {
 	Emergencies []Emergency
 
 	HandoffIDs []HandoffID
+	// VirtualControllerRules are what virtual controllers do when a pilot
+	// calls them; see vcrules.go.
+	VirtualControllerRules []VirtualControllerRule
 	// ERAMCoordination is the resolved pseudo-ERAM adaptation for this
 	// facility's TRACON computer id, or nil if none is adapted.
 	ERAMCoordination *enroute.Coordination
@@ -290,10 +295,11 @@ func NewSim(config NewSimConfiguration, lg *log.Logger) *Sim {
 		LastExitLaunch: make(map[av.ICAOAirportCode]map[av.ExitID]Time),
 		PatternState:   make(map[av.ICAOAirportCode]*PatternState),
 
-		ControlPositions:     config.ControlPositions,
-		InboundAssignments:   config.ControllerConfiguration.InboundAssignments,
-		DepartureAssignments: config.ControllerConfiguration.DepartureAssignments,
-		GoAroundAssignments:  config.ControllerConfiguration.GoAroundAssignments,
+		ControlPositions:       config.ControlPositions,
+		VirtualControllerRules: config.VirtualControllerRules,
+		InboundAssignments:     config.ControllerConfiguration.InboundAssignments,
+		DepartureAssignments:   config.ControllerConfiguration.DepartureAssignments,
+		GoAroundAssignments:    config.ControllerConfiguration.GoAroundAssignments,
 
 		STARSComputer: makeSTARSComputer(config.Facility),
 

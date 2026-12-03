@@ -43,6 +43,8 @@ func (sg *Group) Finalize(e *util.ErrorLogger, catalogs map[string]map[string]*C
 	sg.FacilityConfig.FacilityAdaptation.Finalize(sg, e)
 	e.Pop()
 
+	sg.validateVirtualControllerRules(sg.VirtualControllerRules, e)
+
 	sg.NmPerLatitude = 60
 	sg.NmPerLongitude = math.NMPerLongitudeAt(sg.FacilityConfig.FacilityAdaptation.Center.Point2LL)
 
@@ -514,6 +516,8 @@ func (s *Scenario) Finalize(sg *Group, e *util.ErrorLogger, mapSpec *videomaps.L
 			}
 		}
 	}
+
+	sg.validateVirtualControllerRules(s.VirtualControllerRules, e)
 
 	for ctrl, vnames := range s.Airspace {
 		e.Push("airspace")
