@@ -655,19 +655,16 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 	}
 
 	// The line runs through every point of the route, including latitude
-	// and longitude points and FRDs, which are not in the database.
-	waypointPairs := []math.Point2LL{}
-	for _, wyp := range ac.Nav.Waypoints {
-		if !wyp.Location.IsZero() {
-			waypointPairs = append(waypointPairs, wyp.Location)
-		}
-	}
+	// and longitude points and FRDs, which are not in the database. It
+	// starts where ERAM has the aircraft on its route, which is not at the
+	// target when the aircraft is off the route; see RouteLineStart.
+	start, waypointPairs := ac.routeLineRoute()
 
 	if minutes == -1 {
 		s.eventStream.Post(Event{
 			Type:         FixCoordinatesEvent,
 			ACID:         acid,
-			WaypointInfo: waypointPairs,
+			WaypointInfo: append([]math.Point2LL{start}, waypointPairs...),
 			ToController: s.State.PrimaryPositionForTCW(tcw),
 		})
 		return nil
@@ -675,13 +672,13 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 
 	gs := s.routeLineGroundSpeed(ac)
 
-	// Build the path starting from the aircraft's current position
-	currentPos := ac.Nav.FlightState.Position
-	hours := float32(minutes) / 60
-	var futureWaypoints []math.Point2LL
+	currentPos := start
+	total := float32(minutes) / 60
+	hours := total
+	futureWaypoints := []math.Point2LL{start}
 
 	for _, wp := range waypointPairs {
-		currentPos, hours = flyRouteLeg(currentPos, wp, gs, hours)
+		currentPos, hours = flyRouteLeg(currentPos, wp, gs, total-hours, hours)
 		futureWaypoints = append(futureWaypoints, currentPos)
 		if hours <= 0 {
 			// The time ran out on this leg
@@ -698,16 +695,21 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 	return nil
 }
 
+// routeLineBlendHours is how long into a QU route line its ground speed
+// goes from the radar ground speed to the filed true airspeed and winds.
+const routeLineBlendHours = 3. / 60
+
 // routeLineGroundSpeed returns the ground speed a QU route line is timed
-// with at a point on a course. As in ERAM it is the filed true airspeed with
-// the winds aloft at the flight plan altitude applied, not the speed the
-// radar measures, which only the velocity vector uses. Without a filed speed
-// the radar ground speed is used as it is.
-func (s *Sim) routeLineGroundSpeed(ac *Aircraft) func(math.Point2LL, math.TrueHeading) float32 {
+// with at a point on a course, the given hours along the line. As in ERAM
+// it is the filed true airspeed with the winds aloft at the flight plan
+// altitude applied. The radar ground speed, which the velocity vector uses,
+// counts only near the start of the line, where the one fades into the
+// other. Without a filed speed the radar ground speed is used throughout.
+func (s *Sim) routeLineGroundSpeed(ac *Aircraft) func(math.Point2LL, math.TrueHeading, float32) float32 {
+	radar := max(ac.Nav.FlightState.GS, 1)
 	fp := s.aircraftFlightPlan(ac)
 	if fp == nil || fp.CruiseSpeed <= 0 || s.wxModel == nil {
-		radar := max(ac.Nav.FlightState.GS, 1)
-		return func(math.Point2LL, math.TrueHeading) float32 { return radar }
+		return func(math.Point2LL, math.TrueHeading, float32) float32 { return radar }
 	}
 
 	tas := float32(fp.CruiseSpeed)
@@ -718,8 +720,9 @@ func (s *Sim) routeLineGroundSpeed(ac *Aircraft) func(math.Point2LL, math.TrueHe
 		alt = float32(fp.RequestedAltitude)
 	}
 	t := s.State.SimTime.Time()
-	return func(p math.Point2LL, course math.TrueHeading) float32 {
-		return windGroundSpeed(tas, course, s.wxModel.Lookup(p, alt, t).WindVec())
+	return func(p math.Point2LL, course math.TrueHeading, elapsed float32) float32 {
+		filed := windGroundSpeed(tas, course, s.wxModel.Lookup(p, alt, t).WindVec())
+		return math.Lerp(math.Clamp(elapsed/routeLineBlendHours, 0, 1), radar, filed)
 	}
 }
 
@@ -736,11 +739,12 @@ func windGroundSpeed(tas float32, course math.TrueHeading, wind [2]float32) floa
 }
 
 // flyRouteLeg flies from p toward q for up to the given hours at the ground
-// speed gs gives, and returns the point reached and the hours left. The
-// wind changes along a long leg, so the ground speed is taken every few
-// miles.
-func flyRouteLeg(p, q math.Point2LL, gs func(math.Point2LL, math.TrueHeading) float32, hours float32) (math.Point2LL, float32) {
-	const step = 10 // nm
+// speed gs gives, elapsed hours into the line at p, and returns the point
+// reached and the hours left. The wind and the blend of speeds change
+// along a long leg, so the ground speed is taken every few miles.
+func flyRouteLeg(p, q math.Point2LL, gs func(math.Point2LL, math.TrueHeading, float32) float32,
+	elapsed, hours float32) (math.Point2LL, float32) {
+	const step = 5 // nm
 	for hours > 0 {
 		d := math.NMDistance2LL(p, q)
 		if d < 0.01 {
@@ -748,11 +752,15 @@ func flyRouteLeg(p, q math.Point2LL, gs func(math.Point2LL, math.TrueHeading) fl
 		}
 		course := math.Heading2LL(p, q)
 		piece := min(d, step)
-		speed := gs(math.Offset2LL(p, course, piece/2), course)
+		// The speed at the middle of the piece, when the aircraft gets
+		// there at about the speed at its start
+		mid := math.Offset2LL(p, course, piece/2)
+		speed := gs(mid, course, elapsed+piece/2/gs(mid, course, elapsed))
 		if piece/speed > hours {
 			return math.Offset2LL(p, course, speed*hours), 0
 		}
 		hours -= piece / speed
+		elapsed += piece / speed
 		if piece == d {
 			return q, hours
 		}
@@ -809,6 +817,7 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 	if !ac.Nav.AmendRoute(prefix, fixes[len(fixes)-1]) {
 		return "", "", av.ErrNoMatchingFix
 	}
+	ac.resetRouteLineStart()
 	route := av.WaypointArray(util.FilterSlice(ac.Nav.AssignedWaypoints(), func(wp av.Waypoint) bool {
 		return !strings.HasPrefix(wp.Fix, "_")
 	}))
