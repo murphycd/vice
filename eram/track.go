@@ -72,6 +72,10 @@ type aircraftFixCoordinates struct {
 	// fromTarget draws the line from the target to the first point. A QU
 	// route line starts on the route instead, at its first point.
 	fromTarget bool
+	// endsShort is set when the line ends where the requested time runs
+	// out rather than at the end of the route. Only a line that reaches the
+	// end of the route ends in an X.
+	endsShort  bool
 	deleteTime sim.Time
 }
 
@@ -172,6 +176,7 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 		case sim.FixCoordinatesEvent:
 			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
 				coords:     event.WaypointInfo,
+				endsShort:  event.RouteEndsShort,
 				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
 			}
 
@@ -818,8 +823,10 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 	cb *renderer.CommandBuffer) {
 	ld := renderer.GetColoredLinesDrawBuilder()
 	defer renderer.ReturnColoredLinesDrawBuilder(ld)
+	td := renderer.GetTextDrawBuilder()
+	defer renderer.ReturnTextDrawBuilder(td)
 
-	for acid, info := range ep.aircraftFixCoordinates {
+	for acid, info := range util.SortedMap(ep.aircraftFixCoordinates) {
 		trk, ok := ctx.Client.State.GetTrackByACID(acid)
 		if !ok {
 			continue
@@ -833,26 +840,45 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		if len(info.coords) == 0 {
 			continue
 		}
+		target := transforms.WindowFromLatLongP(state.Track.Location)
+		start := transforms.WindowFromLatLongP(info.coords[0])
 		if info.fromTarget {
-			ld.AddLine(transforms.WindowFromLatLongP(state.Track.Location),
-				transforms.WindowFromLatLongP(info.coords[0]), color)
+			ld.AddLine(target, start, color)
+		} else {
+			// A QU route line starts on the route in a small box labeled
+			// with the flight's ID, below it and away from the target.
+			font := ep.ERAMFont(ep.currentPrefs().FDBSize - 1)
+			h := font.LookupGlyph('X').AdvanceX / 2
+			ld.AddLineLoop(color, [][2]float32{math.Add2f(start, [2]float32{-h, -h}),
+				math.Add2f(start, [2]float32{h, -h}), math.Add2f(start, [2]float32{h, h}),
+				math.Add2f(start, [2]float32{-h, h})})
+			style := renderer.TextStyle{Font: font, Color: color}
+			label := string(acid)
+			p := [2]float32{start[0] - h, start[1] - h - 2}
+			if target[0] > start[0] {
+				p[0] = start[0] + h - font.LayoutBounds(label, style.LineSpacing).Width()
+			}
+			td.AddText(label, p, style)
 		}
 
 		for i, coordinate := range info.coords {
-			if i+1 >= len(info.coords) {
+			if i+1 < len(info.coords) {
+				ld.AddLine(transforms.WindowFromLatLongP(coordinate),
+					transforms.WindowFromLatLongP(info.coords[i+1]), color)
+			} else if !info.endsShort {
+				// The end of the route: an X. A line cut short by the time
+				// asked for just ends.
 				window := transforms.WindowFromLatLongP(coordinate)
-				// get coordinates of an X shape
 				p1 := math.Add2f(window, [2]float32{5, 8})
 				p2 := math.Add2f(window, [2]float32{-5, -8})
 				p3 := math.Add2f(window, [2]float32{5, -8})
 				p4 := math.Add2f(window, [2]float32{-5, 8})
 				ld.AddLine(p1, p2, color)
 				ld.AddLine(p3, p4, color)
-			} else {
-				windowCoords := transforms.WindowFromLatLongP(coordinate)
-				ld.AddLine(windowCoords, transforms.WindowFromLatLongP(info.coords[i+1]), color)
 			}
 		}
 	}
+	transforms.LoadWindowViewingMatrices(cb)
 	ld.GenerateCommands(cb)
+	td.GenerateCommands(cb)
 }
