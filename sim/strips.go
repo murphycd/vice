@@ -12,6 +12,7 @@ import (
 
 	"github.com/brunoga/deep"
 	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/util"
 )
 
@@ -490,34 +491,129 @@ func (s *Sim) GetTrafficCounts() (ifr, vfr int) {
 type FutureOnCourse struct {
 	ADSBCallsign av.ADSBCallsign
 	Time         Time
+
+	// From is the human position that handed the aircraft to the virtual
+	// controller, if one did. An aircraft it left on a heading is climbed
+	// at Time but turned back on course only once it is out of that
+	// controller's airspace (see inAirspaceOf).
+	From    ControlPosition
+	Climbed bool
 }
 
+// maxOnCourseHold bounds how long a virtual controller leaves an aircraft
+// on the heading a human gave it, should the heading keep it in the human's
+// airspace.
+const maxOnCourseHold = 10 * time.Minute
+
 func (s *Sim) enqueueDepartOnCourse(callsign av.ADSBCallsign) {
+	s.enqueueDepartOnCourseFrom(callsign, "")
+}
+
+// enqueueDepartOnCourseFrom is enqueueDepartOnCourse for an aircraft that
+// the human controller at from handed off.
+func (s *Sim) enqueueDepartOnCourseFrom(callsign av.ADSBCallsign, from ControlPosition) {
 	wait := s.Rand.DurationRange(10*time.Second, 25*time.Second)
 	s.FutureOnCourse = append(s.FutureOnCourse,
-		FutureOnCourse{ADSBCallsign: callsign, Time: s.State.SimTime.Add(wait)})
+		FutureOnCourse{ADSBCallsign: callsign, Time: s.State.SimTime.Add(wait), From: from})
 }
 
 func (s *Sim) processFutureOnCourse() {
-	s.FutureOnCourse = util.FilterSliceInPlace(s.FutureOnCourse,
-		func(oc FutureOnCourse) bool {
-			if s.State.SimTime.After(oc.Time) {
-				if ac, ok := s.Aircraft[oc.ADSBCallsign]; ok {
-					s.lg.Info("departing on course", slog.String("adsb_callsign", string(ac.ADSBCallsign)),
-						slog.Int("final_altitude", ac.CruiseAltitude))
-					// Clear temporary altitude, unless the route's altitude
-					// actions govern the aircraft's altitude and it isn't
-					// climbing to cruise.
-					if ac.FlightPlan != nil && !ac.Nav.RouteAltitudeActions {
-						ac.FlightPlan.clearInterimAltitudes()
-					}
-					if s.isVirtualController(ac.ControllerFrequency) {
-						defer ac.commandsFrom(string(ac.ControllerFrequency), false)()
-					}
-					ac.DepartOnCourse(s.State.SimTime, s.lg)
-				}
-				return false
+	keep := s.FutureOnCourse[:0]
+	for _, oc := range s.FutureOnCourse {
+		if !s.State.SimTime.After(oc.Time) {
+			keep = append(keep, oc)
+			continue
+		}
+		ac, ok := s.Aircraft[oc.ADSBCallsign]
+		if !ok {
+			continue
+		}
+		if s.holdOnCourse(ac, oc) {
+			if !oc.Climbed {
+				s.lg.Info("climbing before course", slog.String("adsb_callsign", string(ac.ADSBCallsign)),
+					slog.Int("final_altitude", ac.CruiseAltitude))
+				s.onCourse(ac, func() { ac.ClimbBeforeCourse(s.State.SimTime) })
+				oc.Climbed = true
 			}
-			return true
-		})
+			keep = append(keep, oc)
+			continue
+		}
+		s.lg.Info("departing on course", slog.String("adsb_callsign", string(ac.ADSBCallsign)),
+			slog.Int("final_altitude", ac.CruiseAltitude))
+		s.onCourse(ac, func() { ac.DepartOnCourse(s.State.SimTime, s.lg) })
+	}
+	clear(s.FutureOnCourse[len(keep):])
+	s.FutureOnCourse = keep
+}
+
+// onCourse runs do, the virtual controller's climb or on-course clearance,
+// clearing the flight plan's temporary altitude first, unless the route's
+// altitude actions govern the aircraft's altitude and it isn't climbing to
+// cruise.
+func (s *Sim) onCourse(ac *Aircraft, do func()) {
+	if ac.FlightPlan != nil && !ac.Nav.RouteAltitudeActions {
+		ac.FlightPlan.clearInterimAltitudes()
+	}
+	if s.isVirtualController(ac.ControllerFrequency) {
+		defer ac.commandsFrom(string(ac.ControllerFrequency), false)()
+	}
+	do()
+}
+
+// holdOnCourse reports whether the virtual controller should leave ac on
+// the heading the human controller who handed it off gave it: a controller
+// may climb an aircraft it was handed into its own airspace but not turn it
+// until it is out of the airspace of the controller who had it.
+func (s *Sim) holdOnCourse(ac *Aircraft, oc FutureOnCourse) bool {
+	if oc.From == "" || s.State.SimTime.Sub(oc.Time) > maxOnCourseHold {
+		return false
+	}
+	if _, ok := ac.Nav.AssignedHeading(); !ok {
+		return false
+	}
+	return s.inAirspaceOf(ac, oc.From)
+}
+
+// Margins of a controller's airspace for inAirspaceOf: an aircraft is out of
+// it 2.5 NM past its lateral boundary, or 1,000 feet past its top or floor
+// (out of a block topped at FL230 at FL240).
+const (
+	airspaceLateralMarginNM = 2.5
+	airspaceVerticalMargin  = 1000
+)
+
+// inAirspaceOf reports whether ac is within the airspace of the controller
+// working pos (with every position combined with it), from the scenario's
+// "airspace" volumes. A position with no volumes has no airspace to leave.
+func (s *Sim) inAirspaceOf(ac *Aircraft, pos ControlPosition) bool {
+	positions := s.State.GetPositionsForTCW(s.State.TCWForPosition(pos))
+	if !slices.Contains(positions, pos) {
+		positions = append(positions, pos)
+	}
+	alt := ac.Altitude()
+	nmPerLongitude := ac.NmPerLongitude()
+	p := math.LL2NM(ac.Position(), nmPerLongitude)
+	for _, pos := range positions {
+		for _, vols := range util.SortedMap(s.State.Airspace[pos]) {
+			for _, vol := range vols {
+				if alt <= float32(vol.LowerLimit-airspaceVerticalMargin) ||
+					alt >= float32(vol.UpperLimit+airspaceVerticalMargin) {
+					continue
+				}
+				if vol.ContainsPoint(ac.Position()) {
+					return true
+				}
+				for _, ring := range vol.Boundaries {
+					for i := range ring {
+						a := math.LL2NM(ring[i].Point2LL, nmPerLongitude)
+						b := math.LL2NM(ring[(i+1)%len(ring)].Point2LL, nmPerLongitude)
+						if math.PointSegmentDistance(p, a, b) < airspaceLateralMarginNM {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
 }

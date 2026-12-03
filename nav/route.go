@@ -333,6 +333,40 @@ func (nav *Nav) DepartOnCourse(alt float32, exit string, simTime Time) {
 	nav.enqueueOnCourse(simTime, 0)
 }
 
+// ClimbOnCourse is DepartOnCourse for an overflight that climbs out of an
+// airport outside the sim. Its route has no exit and no SID: an aircraft on
+// a heading goes back to its route where it is closest to it, and one below
+// its cruise altitude is assigned it, unless the route's altitude actions
+// govern its altitude.
+func (nav *Nav) ClimbOnCourse(alt float32, simTime Time) {
+	defer nav.record("ClimbOnCourse", alt, simTime)()
+	if !nav.RouteAltitudeActions && nav.FlightState.Altitude < alt {
+		nav.setAssignedAltitude(alt)
+	}
+	nav.Speed = Speed{}
+	if _, ok := nav.AssignedHeading(); !ok {
+		return
+	}
+
+	nav.Waypoints = nav.AssignedWaypoints()
+	nav.DeferredNavHeading = nil
+	nav.Waypoints = nav.Waypoints[nav.closestLegEnd():]
+	nav.PassedWaypoint = av.Waypoint{}
+	nav.enqueueOnCourse(simTime, 0)
+}
+
+// ClimbBeforeCourse is the climb of DepartOnCourse and ClimbOnCourse
+// without the turn: an aircraft below alt climbs to it, unless the route's
+// altitude actions govern its altitude, and its assigned speed is cancelled.
+// It stays on its heading.
+func (nav *Nav) ClimbBeforeCourse(alt float32, simTime Time) {
+	defer nav.record("ClimbBeforeCourse", alt, simTime)()
+	if !nav.RouteAltitudeActions && nav.FlightState.Altitude < alt {
+		nav.climbToCruise(alt)
+	}
+	nav.Speed = Speed{}
+}
+
 func (nav *Nav) ResumeOwnNavigation() speech.CommandIntent {
 	defer nav.record("ResumeOwnNavigation")()
 	if nav.Heading.Assigned == nil {
@@ -362,27 +396,32 @@ func (nav *Nav) rejoinRoute() {
 	nav.DeferredNavHeading = nil
 
 	if len(nav.Waypoints) > 1 {
-		// Find the route segment we're closest to then go direct to the
-		// end of it.  In some cases for the first segment maybe it's
-		// preferable to go to the first fix but it's a little unclear what
-		// the criteria should be.
-		minDist := float32(1000000)
-		startIdx := 0
-		pac := math.LL2NM(nav.FlightState.Position, nav.FlightState.NmPerLongitude)
-		for i := 0; i < len(nav.Waypoints)-1; i++ {
-			wp0, wp1 := nav.Waypoints[i], nav.Waypoints[i+1]
-			p0 := math.LL2NM(wp0.Location, nav.FlightState.NmPerLongitude)
-			p1 := math.LL2NM(wp1.Location, nav.FlightState.NmPerLongitude)
-			if d := math.PointSegmentDistance(pac, p0, p1); d < minDist {
-				minDist = d
-				startIdx = i + 1
-			}
-		}
+		startIdx := nav.closestLegEnd()
 		if origin, ok := legOriginBefore(nav.Waypoints, startIdx); ok {
 			nav.PassedWaypoint = origin
 		}
 		nav.Waypoints = nav.Waypoints[startIdx:]
 	}
+}
+
+// closestLegEnd returns the index of the waypoint that ends the route
+// segment the aircraft is closest to, or 0 if the route has no segments.
+// In some cases for the first segment maybe it's preferable to go to the
+// first fix but it's a little unclear what the criteria should be.
+func (nav *Nav) closestLegEnd() int {
+	minDist := float32(1000000)
+	startIdx := 0
+	pac := math.LL2NM(nav.FlightState.Position, nav.FlightState.NmPerLongitude)
+	for i := 0; i < len(nav.Waypoints)-1; i++ {
+		wp0, wp1 := nav.Waypoints[i], nav.Waypoints[i+1]
+		p0 := math.LL2NM(wp0.Location, nav.FlightState.NmPerLongitude)
+		p1 := math.LL2NM(wp1.Location, nav.FlightState.NmPerLongitude)
+		if d := math.PointSegmentDistance(pac, p0, p1); d < minDist {
+			minDist = d
+			startIdx = i + 1
+		}
+	}
+	return startIdx
 }
 
 // GoAroundWithProcedure initiates a go-around with a defined procedure.

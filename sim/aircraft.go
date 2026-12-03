@@ -1023,7 +1023,18 @@ func (ac *Aircraft) ContactMessage() *speech.RadioTransmission {
 }
 
 func (ac *Aircraft) DepartOnCourse(simTime Time, lg *log.Logger) {
+	if ac.IsOverflight() {
+		// One filed as a departure, climbing out of an airport outside the sim
+		ac.Nav.ClimbOnCourse(float32(ac.CruiseAltitude), simTime.NavTime())
+		return
+	}
 	ac.Nav.DepartOnCourse(float32(ac.CruiseAltitude), string(ac.Exit), simTime.NavTime())
+}
+
+// ClimbBeforeCourse is the climb of DepartOnCourse alone, for an aircraft
+// the virtual controller leaves on its heading for now.
+func (ac *Aircraft) ClimbBeforeCourse(simTime Time) {
+	ac.Nav.ClimbBeforeCourse(float32(ac.CruiseAltitude), simTime.NavTime())
 }
 
 func (ac *Aircraft) Check(lg *log.Logger) {

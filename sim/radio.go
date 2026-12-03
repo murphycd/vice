@@ -155,6 +155,7 @@ type PendingContact struct {
 	HasQueuedEmergency     bool                      // For departures: trigger emergency after contact
 	PrebuiltTransmission   *speech.RadioTransmission // For emergency transmissions: pre-built message
 	ATIS                   string                    // For arrivals: the ATIS letter the pilot reports, if any
+	From                   ControlPosition           // Position the aircraft was talking to, if any
 }
 
 // PilotTransmission is what a pilot who has called a controller says,
@@ -556,6 +557,44 @@ func (s *Sim) waitingContact(tcw TCW, ac *Aircraft) *PendingContact {
 	return best
 }
 
+// filedAsDeparture reports whether ac is a departure or a scenario
+// overflight whose flight plan says it is one, as an overflight that
+// starts climbing out of an airport outside the sim does. A virtual
+// controller climbs either to cruise once it calls, as a handoff between
+// two virtual controllers already does by the flight plan.
+func (s *Sim) filedAsDeparture(ac *Aircraft) bool {
+	if ac.IsDeparture() {
+		return true
+	}
+	fp := s.aircraftFlightPlan(ac)
+	return fp != nil && fp.TypeOfFlight == av.FlightTypeDeparture
+}
+
+// descentNMPerThousandFeet is the distance a descent takes, three miles for
+// each thousand feet.
+const descentNMPerThousandFeet = 3
+
+// wantsFiledAltitude reports whether an aircraft filed as a departure
+// still wants its filed altitude when it calls a virtual controller. An
+// overflight does not when it is descending or when its destination is
+// closer than a descent from that altitude takes: it left a nearby
+// airport and is on its way down, as a Toronto departure to Detroit is
+// once a controller has started it down for the arrival.
+func (s *Sim) wantsFiledAltitude(ac *Aircraft) bool {
+	if ac.IsDeparture() {
+		return true
+	}
+	if target, _, _ := ac.Nav.TargetAltitude(); target < ac.Altitude()-100 {
+		return false
+	}
+	fs := &ac.Nav.FlightState
+	if fs.ArrivalAirportLocation.IsZero() {
+		return true
+	}
+	descent := (float32(ac.CruiseAltitude) - fs.ArrivalAirportElevation) / 1000 * descentNMPerThousandFeet
+	return math.NMDistance2LL(fs.Position, fs.ArrivalAirportLocation) > descent
+}
+
 // processVirtualControllerContacts handles pending contacts for virtual
 // controllers. Human controllers hear theirs when their clients play and
 // report them, but virtual controllers have no client, so we process their
@@ -572,10 +611,15 @@ func (s *Sim) processVirtualControllerContacts() {
 					return true // not ready yet; leave it in the slice
 				}
 
-				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && ac.IsDeparture() {
+				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && s.filedAsDeparture(ac) && s.wantsFiledAltitude(ac) {
 					// For departures contacting virtual controllers, enqueue climbing to
-					// cruise altitude.
-					s.enqueueDepartOnCourse(ac.ADSBCallsign)
+					// cruise altitude. One a human handed off goes back on course
+					// once out of that controller's airspace.
+					from := pc.From
+					if s.isVirtualController(from) {
+						from = ""
+					}
+					s.enqueueDepartOnCourseFrom(ac.ADSBCallsign, from)
 				}
 				// In any case, we can drop it from the pending contacts slice.
 				return false
@@ -608,6 +652,7 @@ func (s *Sim) enqueueControllerContact(ac *Aircraft, tcp TCP, fromPos ControlPos
 		ReadyTime:    s.State.SimTime.Add(max(switchDelay+listenDelay-delayReduction, 0)),
 		Type:         ac.checkInTransmissionType(),
 		ATIS:         s.atisToReport(ac, tcp, fromPos),
+		From:         fromPos,
 	})
 }
 
