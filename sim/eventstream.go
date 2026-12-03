@@ -281,7 +281,6 @@ type Event struct {
 	STTTranscript         string
 	STTCommand            string
 	STTTimings            string
-	Route                 av.WaypointArray // For QU
 }
 
 func (e *Event) String() string {
