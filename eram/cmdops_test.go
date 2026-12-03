@@ -104,11 +104,24 @@ func TestFormatRoute(t *testing.T) {
 		{"KJFK", "DEEZZ5 CANDR J60 PSB", "KORD", "KJFK.DEEZZ5.CANDR.J60.PSB..KORD"},
 		{"KORD", "./.CVG.V70.VHP", "KIND", "KORD./.CVG.V70.VHP..KIND"},
 		{"KMSP", "CSHEL DCT KMSP", "KMSP", "KMSP..CSHEL..KMSP"},
+		{"CYYZ", "GGUCE BRWNZ K1G1", "K1G1", "CYYZ..GGUCE..BRWNZ..1G1"},
 	} {
 		fp := sim.FlightPlan{DepartureAirport: av.ICAOAirportCode(tc.dep), Route: tc.route,
 			ArrivalAirport: av.ICAOAirportCode(tc.arr)}
 		if got := formatRoute(&fp, &ctx.Client.State); got != tc.want {
 			t.Errorf("%q: got %s, want %s", tc.route, got, tc.want)
+		}
+	}
+}
+
+// An airport with no ICAO location indicator is shown by its FAA identifier,
+// not by the id the database keys it by; everything else is unchanged.
+func TestAirportId(t *testing.T) {
+	db.InitDB()
+	for id, want := range map[string]string{"K1G1": "1G1", "K1G5": "1G5", "KDTW": "KDTW", "CYQG": "CYQG",
+		"ROA205050": "ROA205050", "J60": "J60"} {
+		if got := airportId(id); got != want {
+			t.Errorf("airportId(%s) = %s, want %s", id, got, want)
 		}
 	}
 }

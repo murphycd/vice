@@ -627,7 +627,7 @@ func (ep *Scope) getDatablock(ctx *scope.Context, trk sim.Track, dbType Databloc
 				}
 			}
 		} else if ps.Line4Type == Line4Destination {
-			dbWriteText(db.line4[:], string(trk.FlightPlan.ArrivalAirport), line4Color, false)
+			dbWriteText(db.line4[:], airportId(string(trk.FlightPlan.ArrivalAirport)), line4Color, false)
 		} else if ps.Line4Type == Line4Type {
 			dbWriteText(db.line4[:], formatTypeAndSuffix(trk.FlightPlan), line4Color, false)
 		}
