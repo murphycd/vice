@@ -1239,3 +1239,58 @@ func TestVirtualControllerLeavesArrivingFiledDepartureDown(t *testing.T) {
 		})
 	}
 }
+
+// TestVirtualApproachDescendsFiledArrival checks that a virtual approach
+// controller a human hands a scenario overflight filed as an arrival to
+// descends it to the last altitude restriction on its route, and that
+// nothing else is descended: an overflight filed as one, an aircraft handed
+// to a center controller, one already lower.
+func TestVirtualApproachDescendsFiledArrival(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		filed   av.TypeOfFlight
+		center  bool
+		alt     float32
+		descend bool
+	}{
+		{name: "arrival to approach", filed: av.FlightTypeArrival, alt: 11000, descend: true},
+		{name: "overflight", filed: av.FlightTypeOverflight, alt: 11000},
+		{name: "arrival to center", filed: av.FlightTypeArrival, center: true, alt: 11000},
+		{name: "already lower", filed: av.FlightTypeArrival, alt: 5000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStripTestSim()
+			s.State.Controllers["14"].ERAMFacility = tc.center
+			ac := MakeTestAircraft("JZA1", "13L")
+			ac.TypeOfFlight = av.FlightTypeOverflight
+			ac.CruiseAltitude = 22000
+			ac.ControllerFrequency = "2A"
+			ac.Nav.Approach = nav.Approach{}
+			ac.Nav.Perf = db.DB.AircraftPerformance["CRJ9"]
+			ac.Nav.FlightState.Altitude = tc.alt
+			for i, fix := range []string{"ONE", "TWO", "THREE"} {
+				wp := av.Waypoint{Fix: fix, Location: math.Point2LL{0, -float32(10*i) / 60}}
+				if fix == "THREE" {
+					wp.SetAltitudeRestriction(av.MakeAtAltitudeRestriction(6000))
+				}
+				ac.Nav.Waypoints = append(ac.Nav.Waypoints, wp)
+			}
+			alt := tc.alt
+			ac.Nav.Altitude = nav.Altitude{Assigned: &alt}
+			ac.AssociateFlightPlan(&FlightPlan{ACID: "JZA1", TypeOfFlight: tc.filed, TrackingController: "14"})
+			s.Aircraft[ac.ADSBCallsign] = ac
+
+			s.contactController("A", ac, "14", 0)
+			s.State.SimTime = s.State.SimTime.Add(20 * time.Second)
+			s.processFutureFrequencyChanges()
+			s.processVirtualControllerContacts()
+
+			want := util.Select(tc.descend, float32(6000), tc.alt)
+			if got := ac.Nav.Altitude.Assigned; got == nil {
+				t.Errorf("no assigned altitude, want %v", want)
+			} else if *got != want {
+				t.Errorf("assigned altitude %v, want %v", *got, want)
+			}
+		})
+	}
+}

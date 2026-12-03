@@ -6,6 +6,7 @@ package sim
 
 import (
 	"cmp"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -611,7 +612,8 @@ func (s *Sim) processVirtualControllerContacts() {
 					return true // not ready yet; leave it in the slice
 				}
 
-				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && s.filedAsDeparture(ac) && s.wantsFiledAltitude(ac) {
+				ac, ok := s.Aircraft[pc.ADSBCallsign]
+				if ok && s.filedAsDeparture(ac) && s.wantsFiledAltitude(ac) {
 					// For departures contacting virtual controllers, enqueue climbing to
 					// cruise altitude. One a human handed off goes back on course
 					// once out of that controller's airspace.
@@ -620,11 +622,46 @@ func (s *Sim) processVirtualControllerContacts() {
 						from = ""
 					}
 					s.enqueueDepartOnCourseFrom(ac.ADSBCallsign, from)
+				} else if ok {
+					if alt, descend := s.approachDescent(ac, ControlPosition(tcp), pc.From); descend {
+						s.lg.Info("approach descent", slog.String("adsb_callsign", string(ac.ADSBCallsign)),
+							slog.Int("altitude", int(alt)))
+						ac.AssignAltitude(int(alt), false, s.State.SimTime, 0)
+					}
 				}
 				// In any case, we can drop it from the pending contacts slice.
 				return false
 			})
 	}
+}
+
+// approachDescent returns the altitude a virtual approach controller
+// descends an aircraft to when a human hands it over: a scenario overflight
+// whose flight plan says it is an arrival, which has no procedure to be
+// cleared on, goes down to the last altitude restriction on its route, as
+// an approach controller descends an arrival handed to it for the airport.
+// Nothing when the aircraft is already at or below it.
+func (s *Sim) approachDescent(ac *Aircraft, tcp, from ControlPosition) (float32, bool) {
+	if !ac.IsOverflight() || from == "" || s.isVirtualController(from) || !s.isTRACONController(tcp) {
+		return 0, false
+	}
+	if fp := s.aircraftFlightPlan(ac); fp == nil || fp.TypeOfFlight != av.FlightTypeArrival {
+		return 0, false
+	}
+	var restriction *av.AltitudeRestriction
+	for i := range ac.Nav.Waypoints {
+		if r := ac.Nav.Waypoints[i].AltitudeRestriction(); r != nil {
+			restriction = r
+		}
+	}
+	if restriction == nil {
+		return 0, false
+	}
+	alt := restriction.TargetAltitude(ac.Altitude())
+	if target, _, _ := ac.Nav.TargetAltitude(); alt >= target || alt > ac.Altitude()-100 {
+		return 0, false
+	}
+	return alt, true
 }
 
 // enqueueControllerContact adds an aircraft to the pending contacts queue.
