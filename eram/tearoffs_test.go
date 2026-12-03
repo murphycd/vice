@@ -326,3 +326,23 @@ func TestEntryTearOffNotOnToolbar(t *testing.T) {
 		t.Error("Escape didn't cancel the tear-off")
 	}
 }
+
+// A low altimeter setting is underlined under its three digits as the view
+// draws the row, which collapses the row's runs of spaces.
+func TestAltimUnderlineSpan(t *testing.T) {
+	ep := makeRowTestScope()
+	font := ep.ERAMFont(ep.currentPrefs().AltimSet.Font)
+	width := func(s string) float32 { return font.LayoutBounds(s, 0).Width() }
+	for _, line := range []string{"DTW   1353 991  ", "YHM   0951 992  "} {
+		shown := wrapWords(line, 80, 80)
+		if len(shown) != 1 {
+			t.Fatalf("%q wrapped to %q", line, shown)
+		}
+		alt := line[11:14]
+		x0, x1 := altimUnderlineSpan(font, line, alt)
+		if want := width(shown[0][:len(shown[0])-len(alt)]); x0 != want || x1-x0 != width(alt) {
+			t.Errorf("%q: underline from %v to %v; want from %v, %v wide, under %q in %q",
+				line, x0, x1, want, width(alt), alt, shown[0])
+		}
+	}
+}
