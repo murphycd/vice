@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -369,12 +368,9 @@ func mergeAirportMETAR(cm wx.CompressedMETAR, ap string, recs []wx.METAR) metarU
 		recs = util.FilterSlice(recs, func(r wx.METAR) bool { return r.ICAO == ap })
 	}
 
-	// Sort by date; since the time format used is 2006-01-02 15:04:05,
-	// string compare sorts them in time order.
-	slices.SortFunc(recs, func(a, b wx.METAR) int { return strings.Compare(a.ReportTime, b.ReportTime) })
-
-	// Eliminate duplicates (expected, since the scraper's fetch windows overlap).
-	recs = slices.CompactFunc(recs, func(a, b wx.METAR) bool { return a.ReportTime == b.ReportTime })
+	// Put each report at its valid time, sort them by it and eliminate
+	// duplicates (expected, since the scraper's fetch windows overlap).
+	recs = wx.ValidMETAR(recs)
 
 	u.blob, u.err = wx.CompressAirportMETAR(ap, recs)
 	u.times = util.MapSlice(recs, func(m wx.METAR) time.Time { return m.Time.UTC() })

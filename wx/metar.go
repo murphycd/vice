@@ -123,6 +123,52 @@ func parseMETARTime(s string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
+// ValidMETAR returns the reports with each one's time set to its valid time,
+// sorted by it, without repeats of a report at the same time. A report is
+// valid from the time its ddhhmmZ group gives, not from the time the archive
+// filed it at, which for most routine reports is the next hour.
+func ValidMETAR(recs []METAR) []METAR {
+	recs = slices.Clone(recs)
+	for i := range recs {
+		recs[i].Time = validTime(recs[i])
+		recs[i].ReportTime = recs[i].Time.Format(time.DateTime)
+	}
+	slices.SortStableFunc(recs, func(a, b METAR) int { return a.Time.Compare(b.Time) })
+	return slices.CompactFunc(recs, func(a, b METAR) bool { return a.Time.Equal(b.Time) && a.Raw == b.Raw })
+}
+
+// validTime returns the time of m's ddhhmmZ group, in the month that puts it
+// nearest the report time. A report without the group, or with one more
+// than two days from the report time, keeps the report time.
+func validTime(m METAR) time.Time {
+	filed := m.Time.UTC().Truncate(time.Minute)
+	for _, tok := range strings.Fields(m.Raw) {
+		day, hour, minute, ok := ddhhmmZ(tok)
+		if !ok {
+			continue
+		}
+		valid, gap := filed, 48*time.Hour
+		for months := -1; months <= 1; months++ {
+			t := time.Date(filed.Year(), filed.Month()+time.Month(months), day, hour, minute, 0, 0, time.UTC)
+			if d := t.Sub(filed).Abs(); t.Day() == day && d <= gap {
+				valid, gap = t, d
+			}
+		}
+		return valid
+	}
+	return filed
+}
+
+func ddhhmmZ(tok string) (day, hour, minute int, ok bool) {
+	if len(tok) != 7 || tok[6] != 'Z' || strings.Trim(tok[:6], "0123456789") != "" {
+		return
+	}
+	day, _ = strconv.Atoi(tok[:2])
+	hour, _ = strconv.Atoi(tok[2:4])
+	minute, _ = strconv.Atoi(tok[4:6])
+	return day, hour, minute, day >= 1 && hour < 24 && minute < 60
+}
+
 // IsVMC returns true if Visual Meteorological Conditions apply: at least 3
 // miles visibility and a ceiling of at least 1000' AGL. Whatever the report
 // doesn't give, as when an automated station's visibility sensor is out, is
@@ -697,8 +743,10 @@ func (cm CompressedMETAR) RemoveAirport(icao string) {
 // conversion round trips, and returns the msgpack+flate encoding used for a
 // single airport's entry in a CompressedMETAR. It is a standalone function so
 // that callers can compress multiple airports concurrently and then store the
-// results via SetCompressedAirportMETAR.
+// results via SetCompressedAirportMETAR. The reports are stored with their
+// valid times (ValidMETAR).
 func CompressAirportMETAR(icao string, metar []METAR) ([]byte, error) {
+	metar = ValidMETAR(metar)
 	soa, err := MakeMETARSOA(metar)
 	if err != nil {
 		return nil, err
