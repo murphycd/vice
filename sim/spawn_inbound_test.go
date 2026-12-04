@@ -901,3 +901,36 @@ func TestSpawnAssignedAltitudes(t *testing.T) {
 		}
 	}
 }
+
+// An overflight's flight plan shows its "flight_strip_route" when it gives
+// one, and its waypoints otherwise; either way it flies the waypoints.
+func TestOverflightFlightStripRoute(t *testing.T) {
+	s := holdTestSim(t, "HAYED RACKI PENNS SWEET", "")
+	s.ERAMComputer = makeERAMComputer("ZNY", s.LocalCodePool)
+	wps := s.State.InboundFlows["TEST"].Arrivals[0].Waypoints
+	for _, tc := range []struct{ stripRoute, want string }{
+		{"", wps.RouteString()},
+		{"J60 HAYED PENNS2", "J60 HAYED PENNS2"},
+	} {
+		of := av.Overflight{Waypoints: wps, InitialAltitudes: []int{12000}, InitialSpeed: av.MakeIAS(250),
+			InitialController: "ZNY", FlightStripRoute: tc.stripRoute}
+		n := nav.MakeOverflightNav("DAL1", &of, "KATL", "KBOS", 35000, db.DB.AircraftPerformance["B738"],
+			nav.BriefPilotDelays, false, s.State.NmPerLongitude, s.State.MagneticVariation, s.wxModel,
+			s.State.SimTime.NavTime(), s.Rand, s.lg)
+		if n == nil {
+			t.Fatalf("%q: no nav", tc.stripRoute)
+		}
+		ac := &Aircraft{ADSBCallsign: "DAL1", AircraftType: "B738", TypeOfFlight: av.FlightTypeOverflight,
+			DepartureAirport: "KATL", ArrivalAirport: "KBOS", Nav: *n}
+		if err := s.finalizeOverflight(ac, &of, "TEST"); err != nil {
+			t.Fatalf("%q: %v", tc.stripRoute, err)
+		}
+		if ac.FlightPlan == nil || ac.FlightPlan.Route != tc.want {
+			t.Errorf("%q: flight plan route %+v, want %q", tc.stripRoute, ac.FlightPlan, tc.want)
+		}
+		if got := routeFixes(ac); !slices.Equal(got, []string{"HAYED", "RACKI", "PENNS", "SWEET", "KBOS"}) {
+			t.Errorf("%q: flies %v", tc.stripRoute, got)
+		}
+		delete(s.Aircraft, "DAL1")
+	}
+}

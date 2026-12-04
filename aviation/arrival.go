@@ -670,14 +670,7 @@ func (ar *Arrival) Finalize(db Database, nmPerLongitude float32, magneticVariati
 		ar.IsSTAR = new(true)
 	}
 
-	if ar.FlightStripDisplayRoute != "" {
-		r := strings.TrimPrefix(strings.TrimPrefix(ar.FlightStripDisplayRoute, "/."), "./")
-		for word := range strings.FieldsSeq(r) {
-			if strings.Contains(word, "/") {
-				e.ErrorString(`"flight_strip_route" word %q contains a slash; did you mean "waypoints"?`, word)
-			}
-		}
-	}
+	checkFlightStripRoute(ar.FlightStripDisplayRoute, e)
 
 	switch {
 	case ar.FlightStripDisplayRoute != "":
@@ -1021,5 +1014,16 @@ func (ar Arrival) GetRunwayWaypoints(airport ICAOAirportCode, rwy string) Waypoi
 		return nil
 	} else {
 		return wp
+	}
+}
+
+// checkFlightStripRoute reports words of a "flight_strip_route" that hold a
+// slash, which belong in "waypoints".
+func checkFlightStripRoute(route string, e *util.ErrorLogger) {
+	r := strings.TrimPrefix(strings.TrimPrefix(route, "/."), "./")
+	for word := range strings.FieldsSeq(r) {
+		if strings.Contains(word, "/") {
+			e.ErrorString(`"flight_strip_route" word %q contains a slash; did you mean "waypoints"?`, word)
+		}
 	}
 }
