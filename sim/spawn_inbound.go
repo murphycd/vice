@@ -307,6 +307,9 @@ func (s *Sim) createScheduledOverflight(e ScheduledOverflight) (*Aircraft, error
 func (s *Sim) finalizeOverflight(ac *Aircraft, of *av.Overflight, group string) error {
 	nasFp := s.initFlightPlan(ac, av.FlightTypeOverflight)
 	nasFp.Route = of.Waypoints.RouteString()
+	if of.FlightStripRoute != "" {
+		nasFp.Route = of.FlightStripRoute
+	}
 	nasFp.EntryFix = "" // TODO
 	nasFp.ExitFix = ""  // TODO
 	nasFp.TrackingController = of.InitialController
