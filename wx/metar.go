@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -121,6 +122,52 @@ func parseMETARTime(s string) (time.Time, error) {
 		}
 	}
 	return t.UTC(), nil
+}
+
+// ValidMETAR returns the reports with each one's time set to its valid time,
+// sorted by it, without repeats of a report at the same time. A report is
+// valid from the time its ddhhmmZ group gives, not from the time the archive
+// filed it at, which for most routine reports is the next hour.
+func ValidMETAR(recs []METAR) []METAR {
+	recs = slices.Clone(recs)
+	for i := range recs {
+		recs[i].Time = validTime(recs[i])
+		recs[i].ReportTime = recs[i].Time.Format(time.DateTime)
+	}
+	slices.SortStableFunc(recs, func(a, b METAR) int { return a.Time.Compare(b.Time) })
+	return slices.CompactFunc(recs, func(a, b METAR) bool { return a.Time.Equal(b.Time) && a.Raw == b.Raw })
+}
+
+// validTime returns the time of m's ddhhmmZ group, in the month that puts it
+// nearest the report time. A report without the group, or with one more
+// than two days from the report time, keeps the report time.
+func validTime(m METAR) time.Time {
+	filed := m.Time.UTC().Truncate(time.Minute)
+	for _, tok := range strings.Fields(m.Raw) {
+		day, hour, minute, ok := ddhhmmZ(tok)
+		if !ok {
+			continue
+		}
+		valid, gap := filed, 48*time.Hour
+		for months := -1; months <= 1; months++ {
+			t := time.Date(filed.Year(), filed.Month()+time.Month(months), day, hour, minute, 0, 0, time.UTC)
+			if d := t.Sub(filed).Abs(); t.Day() == day && d <= gap {
+				valid, gap = t, d
+			}
+		}
+		return valid
+	}
+	return filed
+}
+
+func ddhhmmZ(tok string) (day, hour, minute int, ok bool) {
+	if len(tok) != 7 || tok[6] != 'Z' || strings.Trim(tok[:6], "0123456789") != "" {
+		return
+	}
+	day, _ = strconv.Atoi(tok[:2])
+	hour, _ = strconv.Atoi(tok[2:4])
+	minute, _ = strconv.Atoi(tok[4:6])
+	return day, hour, minute, day >= 1 && hour < 24 && minute < 60
 }
 
 // IsVMC returns true if Visual Meteorological Conditions apply: at least 3
@@ -314,6 +361,8 @@ type METARSOA struct {
 	// since there's generally not much character alignment between
 	// successive reports.
 	Raw []string
+
+	short bool // ReportTime and Raw hold shorten's short forms
 }
 
 func MakeMETARSOA(recs []METAR) (METARSOA, error) {
@@ -393,14 +442,29 @@ func MakeMETARSOA(recs []METAR) (METARSOA, error) {
 
 // records yields the airport's reports in time order, undoing the delta
 // encoding as it goes rather than expanding every column up front. Ending the
-// iteration early leaves the rest of the history undecoded.
+// iteration early leaves the rest of the history undecoded. A short form raw
+// text is left short; withRaw rebuilds it for the reports that are kept.
 func (soa METARSOA) records(icao string) iter.Seq[METAR] {
 	return func(yield func(METAR) bool) {
+		raws := soa.Raw
+		if soa.short && len(raws) != len(soa.ReportTime) {
+			raws = strings.Split(raws[0], "\n")
+		}
 		var reportTime []byte
 		var temp, dewp, alt, dir, speed, gust int16
+		valid := time.Unix(0, 0).UTC()
 
 		for i := range soa.ReportTime {
-			reportTime = util.DeltaDecodeBytes(reportTime, soa.ReportTime[i])
+			if soa.short {
+				minutes, err := strconv.Atoi(string(soa.ReportTime[i]))
+				if err != nil {
+					panic(err)
+				}
+				valid = valid.Add(time.Duration(minutes) * time.Minute)
+				reportTime = []byte(valid.Format(time.DateTime))
+			} else {
+				reportTime = util.DeltaDecodeBytes(reportTime, soa.ReportTime[i])
+			}
 			temp += soa.Temperature[i]
 			dewp += soa.Dewpoint[i]
 			alt += soa.Altimeter[i]
@@ -415,7 +479,7 @@ func (soa METARSOA) records(icao string) iter.Seq[METAR] {
 				Dewpoint:    av.MakeTemperatureFromCelsius(float32(dewp) / 10),
 				Altimeter:   float32(alt) / 10,
 				WindSpeed:   int(speed),
-				Raw:         soa.Raw[i],
+				Raw:         raws[i],
 			}
 
 			var err error
@@ -447,7 +511,7 @@ func (soa METARSOA) Decode(icao string) []METAR {
 
 	m := make([]METAR, 0, len(soa.ReportTime))
 	for cm := range soa.records(icao) {
-		m = append(m, cm)
+		m = append(m, soa.withRaw(cm))
 	}
 	return m
 }
@@ -479,6 +543,9 @@ func (soa METARSOA) DecodeWindow(icao string, start time.Time, d time.Duration) 
 		window = append(window, preceding)
 	}
 
+	for i := range window {
+		window[i] = soa.withRaw(window[i])
+	}
 	return window
 }
 
@@ -540,12 +607,16 @@ func (soa METARSOA) Check(icao string, orig []METAR) error {
 // METAR data uses a two-level compression strategy to optimize both file size
 // and runtime memory usage:
 //
-// Level 1 - Per-Airport Compression (flate):
-//   []METAR → METARSOA → msgpack → flate → compressedMETARSOA ([]byte)
+// Level 1 - Per-Airport Compression (zstd):
+//   []METAR → ValidMETAR → METARSOA → shorten → msgpack → zstd → compressedMETARSOA ([]byte)
 //
-//   Each airport's METAR data is independently compressed using flate after
-//   msgpack encoding. This allows individual airports to be decompressed
-//   on-demand without loading the entire dataset.
+//   Each airport's METAR data is independently compressed using zstd after
+//   msgpack encoding, with each report at its valid time and the times and
+//   raw text in short forms that leave out what the other fields give
+//   (metarshort.go). This allows
+//   individual airports to be decompressed on-demand without loading the
+//   entire dataset. Airports compressed before used flate and kept every
+//   column in full; they still decode.
 //
 // Level 2 - Whole-File Compression (zstd):
 //   CompressedMETAR (map) → msgpack → zstd → file
@@ -571,11 +642,11 @@ func (soa METARSOA) Check(icao string, orig []METAR) error {
 //
 // The two-level approach allows the system to:
 // - Load the entire METAR dataset efficiently (zstd at file level)
-// - Keep per-airport data compressed in memory (flate per-airport)
+// - Keep per-airport data compressed in memory (zstd per-airport)
 // - Decompress only the airports needed for a given scenario
 
 // compressedMETARSOA represents a compressed METARSOA for a single airport.
-// The data is msgpack-encoded and flate-compressed.
+// The data is msgpack-encoded and zstd- or, if written before, flate-compressed.
 type compressedMETARSOA []byte
 
 // CompressedMETAR is a collection of compressed METAR data indexed by ICAO code.
@@ -667,16 +738,38 @@ func (cm CompressedMETAR) GetAirportMETARSOA(icao string) (METARSOA, error) {
 		return METARSOA{}, fmt.Errorf("%s not found in METAR data", icao)
 	}
 
-	fr := flate.NewReader(bytes.NewReader(compressed))
-	defer fr.Close()
-
-	var soa METARSOA
-	if err := msgpack.NewDecoder(fr).Decode(&soa); err != nil {
+	// A flate stream can't start with the zstd magic number: its first
+	// block would be a stored one whose length bytes don't match.
+	isZstd := bytes.HasPrefix(compressed, []byte{0x28, 0xb5, 0x2f, 0xfd})
+	var b []byte
+	var err error
+	if isZstd {
+		b, err = airportDecoder().DecodeAll(compressed, nil)
+	} else {
+		b, err = io.ReadAll(flate.NewReader(bytes.NewReader(compressed)))
+	}
+	if err != nil {
 		return METARSOA{}, err
 	}
 
+	var soa METARSOA
+	if err := msgpack.Unmarshal(b, &soa); err != nil {
+		return METARSOA{}, err
+	}
+	soa.short = isZstd
+
 	return soa, nil
 }
+
+// airportDecoder decompresses airports' entries. Its DecodeAll is safe for
+// concurrent use.
+var airportDecoder = sync.OnceValue(func() *zstd.Decoder {
+	d, err := zstd.NewReader(nil)
+	if err != nil {
+		panic(err)
+	}
+	return d
+})
 
 func (cm CompressedMETAR) Len() int {
 	return len(cm.m)
@@ -694,32 +787,37 @@ func (cm CompressedMETAR) RemoveAirport(icao string) {
 }
 
 // CompressAirportMETAR converts metar to SOA form, verifies that the
-// conversion round trips, and returns the msgpack+flate encoding used for a
+// conversion round trips, and returns the msgpack+zstd encoding used for a
 // single airport's entry in a CompressedMETAR. It is a standalone function so
 // that callers can compress multiple airports concurrently and then store the
-// results via SetCompressedAirportMETAR.
+// results via SetCompressedAirportMETAR. The reports are stored with their
+// valid times (ValidMETAR).
 func CompressAirportMETAR(icao string, metar []METAR) ([]byte, error) {
+	metar = ValidMETAR(metar)
 	soa, err := MakeMETARSOA(metar)
 	if err != nil {
 		return nil, err
 	}
+	soa.shorten(icao)
 	if err := soa.Check(icao, metar); err != nil {
 		return nil, err
 	}
 
 	var buf bytes.Buffer
-	fw, err := flate.NewWriter(&buf, flate.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	if err := msgpack.NewEncoder(fw).Encode(soa); err != nil {
-		return nil, err
-	}
-	if err := fw.Close(); err != nil {
+	enc := msgpack.NewEncoder(&buf)
+	enc.UseCompactInts(true)
+	if err := enc.Encode(soa); err != nil {
 		return nil, err
 	}
 
-	return buf.Bytes(), nil
+	// EncodeAll records the size in the frame, so decoding allocates only
+	// that much rather than a whole window.
+	zw, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
+	if err != nil {
+		return nil, err
+	}
+	defer zw.Close()
+	return zw.EncodeAll(buf.Bytes(), nil), nil
 }
 
 // SetCompressedAirportMETAR stores an encoding previously returned by
