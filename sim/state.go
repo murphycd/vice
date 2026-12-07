@@ -264,6 +264,7 @@ func makeDerivedState(s *Sim) DerivedState {
 		for _, wp := range ac.Nav.Waypoints {
 			rt.Route = append(rt.Route, wp.Location)
 		}
+		rt.RouteLineStart, rt.RouteLineNext = ac.routeLineStartNext()
 
 		ds.Tracks[callsign] = &rt
 	}
@@ -640,6 +641,10 @@ type Track struct {
 	CWTCategory               string // True CWT from aircraft performance DB, not from NAS flight plan
 	RequestedFlightFollowing  bool   // VFR aircraft that has requested flight following
 	VirtuallyControlled       bool   // tracked by a virtual controller rather than a human one
+
+	// Where a QU route line starts now (see RouteLineStart) and the first
+	// route point after that.
+	RouteLineStart, RouteLineNext math.Point2LL
 }
 
 func (t *Track) IsAssociated() bool {

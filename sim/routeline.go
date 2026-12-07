@@ -124,6 +124,21 @@ func (s *Sim) updateRouteLineStart(ac *Aircraft, hours float32) {
 	}
 }
 
+// routeLineStartNext returns where the QU route line starts now and the
+// first route point after that, for the scope to move the start of a line
+// it shows. It is zero if the route is empty.
+func (ac *Aircraft) routeLineStartNext() (start, next math.Point2LL) {
+	if rl := ac.RouteLine; len(rl.Ahead) > 0 {
+		return rl.Pos, rl.Ahead[0]
+	}
+	for _, wp := range ac.Nav.AssignedWaypoints() {
+		if !wp.Location.IsZero() {
+			return ac.Nav.FlightState.Position, wp.Location
+		}
+	}
+	return ac.Nav.FlightState.Position, math.Point2LL{}
+}
+
 // routeLineRoute returns where the QU route line starts and the route
 // points it runs through after that.
 func (ac *Aircraft) routeLineRoute() (math.Point2LL, []math.Point2LL) {

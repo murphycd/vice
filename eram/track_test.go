@@ -912,3 +912,62 @@ func TestRadarFilter(t *testing.T) {
 		t.Errorf("LDB of a target without Mode C: %q / %q, want its code and no altitude", line0, line1)
 	}
 }
+
+// TestQULineStartMoves checks that the start of a QU route line moves to
+// where the route line starts at each radar update and stays as drawn
+// between them, dropping the route points it passes.
+func TestQULineStartMoves(t *testing.T) {
+	pt := func(lat float32) math.Point2LL { return math.Point2LL{-73, lat} }
+	a, p1, p2, p3 := pt(40), pt(39.9), pt(39.8), pt(39.7)
+	h := makeTrackTestHarness()
+	trk := &sim.Track{
+		RadarTrack:     av.RadarTrack{ADSBCallsign: "AAL1", Location: math.Point2LL{-72.9, 40}},
+		FlightPlan:     &sim.FlightPlan{ACID: "AAL1"},
+		RouteLineStart: a,
+		RouteLineNext:  p1,
+	}
+	h.addTrack(trk)
+	h.frame(0)
+	h.frame(time.Second, sim.Event{Type: sim.FixCoordinatesEvent, ACID: "AAL1",
+		WaypointInfo: []math.Point2LL{a, p1, p2, p3}})
+
+	check := func(when string, want ...math.Point2LL) {
+		t.Helper()
+		if got := h.ep.aircraftFixCoordinates["AAL1"].coords; !slices.Equal(got, want) {
+			t.Errorf("%s: line %v, want %v", when, got, want)
+		}
+	}
+	trk.RouteLineStart = pt(39.95)
+	h.frame(6 * time.Second)
+	check("between updates", a, p1, p2, p3)
+
+	trk.RouteLineStart, trk.RouteLineNext = pt(39.85), p2
+	h.frame(eramUpdateInterval)
+	check("at the next update, past the first point", pt(39.85), p2, p3)
+}
+
+// TestQULineMoveStart checks how the start of a QU route line is moved on
+// along it.
+func TestQULineMoveStart(t *testing.T) {
+	pt := func(lat float32) math.Point2LL { return math.Point2LL{-73, lat} }
+	a, p1, p2, end := pt(40), pt(39.9), pt(39.8), pt(39.85)
+	for _, c := range []struct {
+		name        string
+		line        []math.Point2LL
+		start, next math.Point2LL
+		want        []math.Point2LL
+	}{
+		{"on the first leg", []math.Point2LL{a, p1, p2}, pt(39.95), p1, []math.Point2LL{pt(39.95), p1, p2}},
+		{"past a point", []math.Point2LL{a, p1, p2}, pt(39.85), p2, []math.Point2LL{pt(39.85), p2}},
+		{"short of the end of a line cut short", []math.Point2LL{a, p1, end}, pt(39.88), p2,
+			[]math.Point2LL{pt(39.88), end}},
+		{"past the end of a line cut short", []math.Point2LL{a, p1, end}, pt(39.82), p2, []math.Point2LL{a, p1, end}},
+		{"no route", []math.Point2LL{a, p1, p2}, pt(39.95), math.Point2LL{}, []math.Point2LL{a, p1, p2}},
+	} {
+		l := aircraftFixCoordinates{coords: c.line}
+		l.moveStart(c.start, c.next)
+		if !slices.Equal(l.coords, c.want) {
+			t.Errorf("%s: line %v, want %v", c.name, l.coords, c.want)
+		}
+	}
+}

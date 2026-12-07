@@ -72,6 +72,26 @@ type aircraftFixCoordinates struct {
 	deleteTime sim.Time
 }
 
+// moveStart moves the start of a QU route line to start, where the route
+// line starts now, on the route before its point next. The line's points
+// before next have been passed and are dropped; the rest of the line stays
+// as drawn. If next is not on the line, the start has passed all of the
+// line's route points; a line cut short by time keeps its end while the
+// start is short of it. Any other line is left as it is.
+func (l *aircraftFixCoordinates) moveStart(start, next math.Point2LL) {
+	if len(l.coords) < 2 || start.IsZero() || next.IsZero() {
+		return
+	}
+	if i := slices.Index(l.coords[1:], next); i != -1 {
+		l.coords = append([]math.Point2LL{start}, l.coords[1+i:]...)
+		return
+	}
+	end := l.coords[len(l.coords)-1]
+	if math.NMDistance2LL(start, next) > math.NMDistance2LL(end, next) {
+		l.coords = []math.Point2LL{start, end}
+	}
+}
+
 func (ts *TrackState) HaveHeading() bool {
 	return !ts.PreviousTrack.Location.IsZero()
 }
@@ -220,6 +240,14 @@ func (ep *Scope) updateRadarTracks(ctx *scope.Context) {
 		state.PreviousTrackTime = state.TrackTime
 		state.Track = trk.RadarTrack
 		state.TrackTime = now
+
+		// The start of a QU route line moves on with each update.
+		if trk.IsAssociated() {
+			if line, ok := ep.aircraftFixCoordinates[trk.FlightPlan.ACID]; ok {
+				line.moveStart(trk.RouteLineStart, trk.RouteLineNext)
+				ep.aircraftFixCoordinates[trk.FlightPlan.ACID] = line
+			}
+		}
 
 		// Update history tracks
 		idx := state.HistoryTrackIndex % len(state.HistoryTracks)
