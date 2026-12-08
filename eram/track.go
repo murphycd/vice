@@ -70,6 +70,7 @@ type TrackState struct {
 type aircraftFixCoordinates struct {
 	coords     []math.Point2LL
 	truncated  bool // the time ran out before the route did, so no X
+	labelRight bool // the ACID goes right-aligned under the box
 	deleteTime sim.Time
 }
 
@@ -169,11 +170,19 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 
 		case sim.FixCoordinatesEvent, sim.FlightPlanDirectEvent:
 			// A QU route line, or a QU direct's amended route, drawn the same way
-			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
+			fc := aircraftFixCoordinates{
 				coords:     event.WaypointInfo,
 				truncated:  event.RouteTruncated,
 				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
 			}
+			// The ACID goes under the box away from the target, and stays
+			// there as the target moves: the line is a fixed drawing.
+			if trk, ok := ctx.Client.State.GetTrackByACID(event.ACID); ok && len(fc.coords) > 0 {
+				if state := ep.TrackState[trk.ADSBCallsign]; state != nil {
+					fc.labelRight = state.Track.Location[0] > fc.coords[0][0]
+				}
+			}
+			ep.aircraftFixCoordinates[event.ACID] = fc
 		}
 	}
 }
@@ -705,6 +714,8 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 	cb *renderer.CommandBuffer) {
 	ld := renderer.GetColoredLinesDrawBuilder()
 	defer renderer.ReturnColoredLinesDrawBuilder(ld)
+	td := renderer.GetTextDrawBuilder()
+	defer renderer.ReturnTextDrawBuilder(td)
 
 	for acid, info := range ep.aircraftFixCoordinates {
 		trk, ok := ctx.Client.State.GetTrackByACID(acid)
@@ -720,6 +731,25 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		if len(info.coords) < 2 {
 			continue
 		}
+		// The line starts in a small box, with the ACID below it in the next
+		// font smaller than the data block's where there is one
+		boxCenter := transforms.WindowFromLatLongP(info.coords[0])
+		fdbSize := ep.currentPrefs().FDBSize
+		fdbFont := ep.ERAMFont(fdbSize)
+		font := fdbFont
+		for size := min(fdbSize, maxERAMFontSize) - 1; size >= 1 && font == fdbFont; size-- {
+			font = ep.ERAMFont(size)
+		}
+		halfBox := font.LookupGlyph('X').AdvanceX / 2
+		ld.AddLineLoop(color, math.Extent2D{P0: boxCenter, P1: boxCenter}.Expand(halfBox).Corners())
+		style := renderer.TextStyle{Font: font, Color: color}
+		label := string(acid)
+		// Left-aligned with the box, 2 pixels below it
+		labelPos := [2]float32{boxCenter[0] - halfBox, boxCenter[1] - halfBox - 2}
+		if info.labelRight {
+			labelPos[0] = boxCenter[0] + halfBox - font.LayoutBounds(label, style.LineSpacing).Width()
+		}
+		td.AddText(label, labelPos, style)
 
 		for i, coordinate := range info.coords {
 			if i+1 >= len(info.coords) {
@@ -740,5 +770,7 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 			}
 		}
 	}
+	transforms.LoadWindowViewingMatrices(cb)
 	ld.GenerateCommands(cb)
+	td.GenerateCommands(cb)
 }

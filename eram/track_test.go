@@ -480,3 +480,31 @@ func TestAltitudeInLimits(t *testing.T) {
 		}
 	}
 }
+
+// A QU line's ACID goes under its box on the side away from the target and
+// stays there while the line is up, wherever the target goes.
+func TestRouteLineLabelSide(t *testing.T) {
+	h := makeTrackTestHarness()
+	trk := &sim.Track{
+		RadarTrack: av.RadarTrack{ADSBCallsign: "AAL123", Mode: av.TransponderModeAltitude,
+			TransponderAltitude: 20000, Location: math.Point2LL{-73, 40}},
+		FlightPlan: &sim.FlightPlan{ACID: "AAL123"},
+	}
+	h.addTrack(trk)
+	h.frame(0)
+	line := func(lon float32) sim.Event {
+		return sim.Event{Type: sim.FixCoordinatesEvent, ACID: "AAL123",
+			WaypointInfo: []math.Point2LL{{lon, 40}, {lon, 39}}}
+	}
+
+	h.frame(time.Second, line(-73.01)) // the target is east of the box
+	trk.Location = math.Point2LL{-73.02, 40}
+	h.frame(13 * time.Second) // and now west of it
+	if !h.ep.aircraftFixCoordinates["AAL123"].labelRight {
+		t.Error("label moved to the left as the target passed the box")
+	}
+	h.frame(14*time.Second, line(-73.01))
+	if h.ep.aircraftFixCoordinates["AAL123"].labelRight {
+		t.Error("a new line's label is on the side of the target")
+	}
+}
