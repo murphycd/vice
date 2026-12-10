@@ -225,9 +225,14 @@ func TestRouteDisplayMinutesRange(t *testing.T) {
 		RadarTrack: av.RadarTrack{ADSBCallsign: "AAL123"},
 		FlightPlan: &sim.FlightPlan{ACID: "AAL123", CID: "123"},
 	})
+	h.addTrack(&sim.Track{
+		RadarTrack: av.RadarTrack{ADSBCallsign: "UAL456"},
+		FlightPlan: &sim.FlightPlan{ACID: "UAL456", CID: "456"},
+	})
 	h.frame(0)
 
-	for _, cmd := range []string{"QU 0 AAL123", "QU 100 AAL123", "QU 500 123", "QU AAL123 0", "QU 123 100"} {
+	for _, cmd := range []string{"QU 0 AAL123", "QU 100 AAL123", "QU 500 123", "QU AAL123 0", "QU 123 100",
+		"QU 0 123/456", "QU 100 AAL123/UAL456"} {
 		if _, err, _ := h.ep.tryExecuteUserCommand(h.ctx, cmd, nil, nil); err != ErrIllegalValue {
 			t.Errorf("%s: got error %v, want %v", cmd, err, ErrIllegalValue)
 		}

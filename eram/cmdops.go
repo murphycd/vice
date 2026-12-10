@@ -47,11 +47,14 @@ func registerOpsCommands() {
 	// QU [TRACK]: Display 20 minutes of the route
 	// QU /M [TRACK]: Display full route
 	// QU [MINUTES] [TRACK] or QU [TRACK] [MINUTES]: Display route for specified minutes
+	// QU [QU_FLIDS] or QU [MINUTES] [QU_FLIDS]: The same for several flights
 	// QU [FIXES_AND_TRACK]: Amend route for track
 	registerCommand("QU", handleClearRouteDisplay)
 	registerCommand("QU [TRACK]", handleDefaultRouteDisplay)
 	registerCommand("QU /M [TRACK]", handleMaxRouteDisplay)
 	registerCommand("QU [MINUTES] [TRACK]|QU [TRACK] [MINUTES]", handleRouteDisplayMinutes)
+	registerCommand("QU [QU_FLIDS]", handleDefaultRouteDisplays)
+	registerCommand("QU [MINUTES] [QU_FLIDS]", handleRouteDisplaysMinutes)
 	registerCommand("QU [FIXES_AND_TRACK]", handleAmendRoute)
 
 	// QP - J rings
@@ -396,35 +399,44 @@ func handleClearRouteDisplay(ep *Scope) {
 	clear(ep.aircraftFixCoordinates)
 }
 
-// displayRoute requests the track's route display for the given number of
-// minutes, or for all of the route if minutes is -1. Requesting a displayed
+// displayRoutes requests each track's route display for the given number of
+// minutes, or for all of its route if minutes is -1. Requesting a displayed
 // route again redraws it (2.11).
-func displayRoute(ep *Scope, ctx *scope.Context, trk *sim.Track, minutes int) (CommandStatus, error) {
-	if trk.FlightPlan == nil {
+func displayRoutes(ep *Scope, ctx *scope.Context, trks []*sim.Track, minutes int) (CommandStatus, error) {
+	if slices.ContainsFunc(trks, func(trk *sim.Track) bool { return trk.FlightPlan == nil }) {
 		return CommandStatus{}, ErrIllegalACID
 	}
 
-	ep.getQULines(ctx, trk.FlightPlan.ACID, minutes)
-
-	return CommandStatus{
-		feedbackArea: []string{"ACCEPT", "ROUTE DISPLAY", string(trk.ADSBCallsign) + "/" + trk.FlightPlan.CID},
-	}, nil
+	status := CommandStatus{feedbackArea: []string{"ACCEPT", "ROUTE DISPLAY"}}
+	for _, trk := range trks {
+		ep.getQULines(ctx, trk.FlightPlan.ACID, minutes)
+		status.feedbackArea = append(status.feedbackArea, string(trk.ADSBCallsign)+"/"+trk.FlightPlan.CID)
+	}
+	return status, nil
 }
 
 func handleDefaultRouteDisplay(ep *Scope, ctx *scope.Context, trk *sim.Track) (CommandStatus, error) {
-	return displayRoute(ep, ctx, trk, 20)
+	return displayRoutes(ep, ctx, []*sim.Track{trk}, 20)
 }
 
 func handleMaxRouteDisplay(ep *Scope, ctx *scope.Context, trk *sim.Track) (CommandStatus, error) {
-	return displayRoute(ep, ctx, trk, -1)
+	return displayRoutes(ep, ctx, []*sim.Track{trk}, -1)
 }
 
 // handleRouteDisplayMinutes displays the route for 1 to 99 minutes (2.11).
 func handleRouteDisplayMinutes(ep *Scope, ctx *scope.Context, minutes int, trk *sim.Track) (CommandStatus, error) {
+	return handleRouteDisplaysMinutes(ep, ctx, minutes, []*sim.Track{trk})
+}
+
+func handleDefaultRouteDisplays(ep *Scope, ctx *scope.Context, trks []*sim.Track) (CommandStatus, error) {
+	return displayRoutes(ep, ctx, trks, 20)
+}
+
+func handleRouteDisplaysMinutes(ep *Scope, ctx *scope.Context, minutes int, trks []*sim.Track) (CommandStatus, error) {
 	if minutes < 1 || minutes > 99 {
 		return CommandStatus{}, ErrIllegalValue
 	}
-	return displayRoute(ep, ctx, trk, minutes)
+	return displayRoutes(ep, ctx, trks, minutes)
 }
 
 func handleAmendRoute(ep *Scope, ctx *scope.Context, fixesAndTrack fixesAndTrack) error {
