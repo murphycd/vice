@@ -41,7 +41,7 @@ func makeFlightPlanDirectSim() (*Sim, *Aircraft) {
 	}
 	ac.AssociateFlightPlan(&FlightPlan{ACID: "AAL123", ArrivalAirport: "KJFK", TrackingController: "125.0",
 		OwningTCW: E2ETCW()})
-	ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
+	ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints, ac.Nav.FlightState.Position)
 	s.Aircraft[ac.ADSBCallsign] = ac
 
 	s.PendingContacts["125.0"] = []PendingContact{{ADSBCallsign: ac.ADSBCallsign, TCP: "125.0",
@@ -55,7 +55,8 @@ func routeFixes(ac *Aircraft) []string {
 	return util.MapSlice(ac.Nav.AssignedWaypoints(), func(wp av.Waypoint) string { return wp.Fix })
 }
 
-// eramRouteFixes returns the fixes of ERAM's route the aircraft hasn't passed.
+// eramRouteFixes returns the fixes of ERAM's route from where ERAM has the
+// aircraft (ERAMRoute.Ahead).
 func eramRouteFixes(ac *Aircraft) []string {
 	return util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) string { return wp.Fix })
 }
@@ -91,9 +92,13 @@ func TestSendRouteCoordinates(t *testing.T) {
 		return events[i]
 	}
 
+	// No update yet, so the line starts at the target
+	start := ac.Nav.FlightState.Position
 	route := util.MapSlice(ac.Nav.Waypoints, func(wp av.Waypoint) math.Point2LL { return wp.Location })
-	if e := qu(-1); !slices.Equal(e.WaypointInfo, route) || e.RouteTruncated {
-		t.Errorf("QU /M drew %v, truncated %v, want the whole route %v", e.WaypointInfo, e.RouteTruncated, route)
+	whole := append([]math.Point2LL{start}, route...)
+	if e := qu(-1); !slices.Equal(e.WaypointInfo, whole) || e.RouteTruncated {
+		t.Errorf("QU /M drew %v, truncated %v, want the target and the whole route %v", e.WaypointInfo,
+			e.RouteTruncated, route)
 	}
 
 	// No filed TAS, so radar ground speed.
@@ -102,13 +107,13 @@ func TestSendRouteCoordinates(t *testing.T) {
 	// the route's end, so the scope draws no X.
 	want := math.Offset2LL(route[2], 180, 0.5)
 	e := qu(2)
-	if got := e.WaypointInfo; len(got) != 4 || !slices.Equal(got[:3], route[:3]) ||
-		math.NMDistance2LL(got[3], want) > 0.05 || !e.RouteTruncated {
+	if got := e.WaypointInfo; len(got) != 5 || got[0] != start || !slices.Equal(got[1:4], route[:3]) ||
+		math.NMDistance2LL(got[4], want) > 0.05 || !e.RouteTruncated {
 		t.Errorf("QU 2 drew %v, truncated %v, want ONE TWO THREE and the end at %v, truncated", got, e.RouteTruncated, want)
 	}
 
 	// Three minutes is 11.25nm, past the end of the 9nm route
-	if e := qu(3); !slices.Equal(e.WaypointInfo, route) || e.RouteTruncated {
+	if e := qu(3); !slices.Equal(e.WaypointInfo, whole) || e.RouteTruncated {
 		t.Errorf("QU 3 drew %v, truncated %v, want the whole route %v", e.WaypointInfo, e.RouteTruncated, route)
 	}
 
@@ -117,7 +122,7 @@ func TestSendRouteCoordinates(t *testing.T) {
 	ac.FlightPlan.CruiseSpeed = 240
 	ac.Nav.FlightState.GS = 480
 	want = math.Offset2LL(route[2], 180, 1./3)
-	if got := qu(1).WaypointInfo; len(got) != 4 || math.NMDistance2LL(got[3], want) > 0.05 {
+	if got := qu(1).WaypointInfo; len(got) != 5 || math.NMDistance2LL(got[4], want) > 0.05 {
 		t.Errorf("QU 1 from a radar 480 knots drew %v, want the end at %v", got, want)
 	}
 
@@ -125,14 +130,14 @@ func TestSendRouteCoordinates(t *testing.T) {
 	ac.FlightPlan.CruiseSpeed = 120
 	ac.Nav.FlightState.GS = 60
 	want = math.Offset2LL(route[1], 180, 0.5)
-	if got := qu(4).WaypointInfo; len(got) != 3 || math.NMDistance2LL(got[2], want) > 0.05 {
+	if got := qu(4).WaypointInfo; len(got) != 4 || math.NMDistance2LL(got[3], want) > 0.05 {
 		t.Errorf("QU 4 from a radar 60 knots drew %v, want the end at %v", got, want)
 	}
 
 	// ERAM isn't told of a direct by voice, so its route is still drawn
 	ac.Nav.Waypoints = ac.Nav.Waypoints[3:] // the pilot flying direct FOUR
-	if e := qu(-1); !slices.Equal(e.WaypointInfo, route) {
-		t.Errorf("QU /M after a direct by voice drew %v, want ERAM's route %v", e.WaypointInfo, route)
+	if e := qu(-1); !slices.Equal(e.WaypointInfo, whole) {
+		t.Errorf("QU /M after a direct by voice drew %v, want ERAM's route %v", e.WaypointInfo, whole)
 	}
 }
 
@@ -264,7 +269,8 @@ func TestFlightPlanDirectRejectShowsRoute(t *testing.T) {
 	s, ac := makeFlightPlanDirectSim()
 	sub := s.eventStream.Subscribe()
 	defer sub.Unsubscribe()
-	route := util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) math.Point2LL { return wp.Location })
+	start, ahead := ac.ERAMRoute.linePoints()
+	route := append([]math.Point2LL{start}, ahead...)
 
 	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA"}, true); err != av.ErrNoMatchingFix {
 		t.Fatalf("QU ALPHA: got %v, want ErrNoMatchingFix", err)
@@ -301,7 +307,9 @@ func TestFlightPlanDirectERAMRoute(t *testing.T) {
 			t.Fatalf("a direct by voice changed ERAM's route to %v", got)
 		}
 
-		ac.ERAMRoute.passed("ONE")
+		// Half a mile past ONE
+		ac.Nav.FlightState.Position = math.Offset2LL(flightPlanDirectOrigin, 180, 0.5)
+		s.updateERAMRoute(ac, 1./3600)
 		for _, fix := range []string{"ONE", "ALPHA"} {
 			if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{fix}, issueDirect); err != av.ErrNoMatchingFix {
 				t.Errorf("issueDirect %v: QU %s: got %v, want ErrNoMatchingFix", issueDirect, fix, err)
