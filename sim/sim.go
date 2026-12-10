@@ -218,6 +218,7 @@ type Sim struct {
 type lastSTTCommand struct {
 	Callsign           av.ADSBCallsign
 	NavSnapshot        nav.Instructions
+	ExpectedDirectFix  string // the Nav's, which NavSnapshot doesn't hold
 	ReportedATIS       string
 	ConditionalContact *ConditionalContact
 	WentAround         bool

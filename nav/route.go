@@ -89,6 +89,18 @@ func (nav *Nav) fixInRoute(fix string) bool {
 	return route != nil
 }
 
+// ExpectsDirect reports whether a direct to fix is one the pilot is ready
+// for: the fix is on the aircraft's route or its approach, it names the
+// destination by either of its ids, or the pilot was told to expect it.
+func (nav *Nav) ExpectsDirect(fix string) bool {
+	if nav.fixInRoute(fix) || fix == nav.ExpectedDirectFix || fix == nav.FlightState.ArrivalAirport.Fix {
+		return true
+	}
+	p, _, ok := nav.lookup().Airport(fix)
+	dest, _, destOK := nav.lookup().Airport(nav.FlightState.ArrivalAirport.Fix)
+	return ok && destOK && p == dest
+}
+
 // RouteFix returns fix if the aircraft is yet to pass it, or "" if not:
 // the fix is ahead on its assigned route, or on its assigned approach
 // before the aircraft has passed any of the approach's fixes. "FAF" names
@@ -228,6 +240,13 @@ func (nav *Nav) ExpectDirect(fix string) speech.CommandIntent {
 	}
 	nav.ExpectedDirectFix = fix
 	return speech.NavigationIntent{Type: speech.NavExpectDirect, Fix: fix}
+}
+
+// RestoreExpectedDirect puts back the fix the pilot expected a direct to
+// before an instruction that is being undone, "" if none.
+func (nav *Nav) RestoreExpectedDirect(fix string) {
+	defer nav.record("RestoreExpectedDirect", fix)()
+	nav.ExpectedDirectFix = fix
 }
 
 // ExpectToResume tells the pilot that they will be cleared to resume a

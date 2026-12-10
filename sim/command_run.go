@@ -129,6 +129,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 			s.lastSTTCommands[tcw] = &lastSTTCommand{
 				Callsign:           callsign,
 				NavSnapshot:        ac.Nav.TakeSnapshot(),
+				ExpectedDirectFix:  ac.Nav.ExpectedDirectFix,
 				ReportedATIS:       ac.ReportedATIS,
 				ConditionalContact: ac.ConditionalContact,
 				WentAround:         ac.WentAround,
@@ -280,6 +281,7 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 	}
 
 	ac.Nav.RestoreSnapshot(last.NavSnapshot)
+	ac.Nav.RestoreExpectedDirect(last.ExpectedDirectFix)
 	ac.ReportedATIS = last.ReportedATIS
 	// A pilot told "radar service terminated" in the undone transmission
 	// stays on the frequency. One told earlier still leaves it.

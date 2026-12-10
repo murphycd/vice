@@ -641,8 +641,9 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                   <tr>
                     <td><code>D<var>fix</var></code></td>
                     <td>Directs the aircraft to proceed direct to the given
-                    fix. (The specified fix must be in the aircraft's
-                    flight plan, including on the approach assigned to it.)</td>
+                    fix. In a center's airspace, an IFR pilot is unable unless the fix is in the aircraft's
+                    flight plan, on the approach assigned to it, its destination, or one it was told to expect a
+                    direct to; elsewhere the fix may be any within 150 nm.</td>
                     <td><code>DWAVEY</code></td>
                   </tr>
                   <tr>
@@ -750,7 +751,9 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <td><code>H<var>fix</var></code></td>
                     <td><p>Directs the aircraft to hold at the specified fix using a published holding pattern.
                         (The specified fix must be in the aircraft's flight plan; for one that is not, first give them <code>D<var>fix</var></code>
-                        to add it and send them direct to it.)</p>
+                        to add it and send them direct to it. In a center's airspace an IFR pilot takes that only
+                        for a fix it expects, so there give <code>D<var>fix</var>..<var>fix</var></code> to a fix on
+                        the route.)</p>
                       <p>There are three ways to cause an aircraft to exit a hold:
                         1. Clearing them for the approach, if the hold is part of an approach assigned to the aircraft.
                         2. Giving "direct FIX".

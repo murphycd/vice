@@ -19,7 +19,7 @@ import (
 // read the Nav, or they are the update itself, which records separately.
 var queryMethods = []string{
 	"ApproachHeading", "AssignedAltitude", "AssignedHeading", "AssignedWaypoints", "Check", "ContactMessage",
-	"DepartureHeading", "DepartureMessage", "DistanceToEndOfApproach", "ETA", "EstablishedOnApproach", "HoldingAt",
+	"DepartureHeading", "DepartureMessage", "DistanceToEndOfApproach", "ETA", "EstablishedOnApproach", "ExpectsDirect", "HoldingAt",
 	"InterceptedButNotCleared", "IsAirborne", "LeavingHoldAt", "LowestProcedureAltitude", "Mach", "MakeAltitudeTrigger",
 	"OnApproach", "OnHeadingLeg", "Reaches", "ResolveApproach", "RouteFeedsApproach", "RouteFix", "SayAltitude", "SayHeading", "SayIndicatedSpeed",
 	"SayMach", "SaySpeed", "SetLookups", "SetRecorder", "Summary", "TAS", "TakeSnapshot",
