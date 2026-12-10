@@ -271,9 +271,7 @@ func (s *Sim) updateState() {
 
 			updateResult := ac.Update(s.wxModel, s.State.SimTime, s.arrivalMETAR(ac), s.bravoAirspace, nil /* s.lg*/)
 			passedWaypoint := updateResult.PassedWaypoint
-			if passedWaypoint != nil {
-				ac.ERAMRoute.passed(passedWaypoint.Fix)
-			}
+			s.updateERAMRoute(ac, 1./3600)
 			ac.refreshSeenTraffic(now, s.Aircraft)
 
 			if ac.IsAssociated() {

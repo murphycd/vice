@@ -143,18 +143,20 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 		return av.ErrNoAircraftForCallsign
 	}
 
-	// ERAM times the line by filed TAS + winds aloft, faded in from radar ground speed
+	// ERAM times the line by filed TAS + winds aloft, faded in from radar ground
+	// speed for a FLAT track
 	groundSpeed := s.routeLineGroundSpeed(ac)
 
 	// The line runs through every point of ERAM's route, including latitude
-	// and longitude points and FRDs, which are not in the database.
-	waypointPairs := util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) math.Point2LL { return wp.Location })
+	// and longitude points and FRDs, which are not in the database. It starts
+	// where ERAM has the aircraft on the route.
+	lineStart, waypointPairs := ac.ERAMRoute.linePoints()
 
 	if minutes == -1 {
 		s.eventStream.Post(Event{
 			Type:         FixCoordinatesEvent,
 			ACID:         acid,
-			WaypointInfo: waypointPairs,
+			WaypointInfo: append([]math.Point2LL{lineStart}, waypointPairs...),
 			ToController: s.State.PrimaryPositionForTCW(tcw),
 		})
 		return nil
@@ -163,10 +165,10 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 	// Calculate the total flight time required to be shown, in hours
 	requiredHours := float32(minutes) / 60
 
-	// Build the path starting from the aircraft's current position
-	currentPos := ac.Nav.FlightState.Position
+	// Build the path from the route line's start
+	currentPos := lineStart
 	var elapsedHours float32
-	var futureWaypoints []math.Point2LL
+	futureWaypoints := []math.Point2LL{lineStart}
 	var truncated bool
 
 	for _, wp := range waypointPairs {
@@ -197,9 +199,13 @@ const routeLineFadeHours = 3. / 60
 
 // routeLineGroundSpeed is radar ground speed, which the velocity vector uses,
 // fading to filedGroundSpeed over routeLineFadeHours.
+// ERAM can't trust a free track's ground speed, so it gets filedGroundSpeed throughout.
 func (s *Sim) routeLineGroundSpeed(ac *Aircraft) func(pos math.Point2LL, course math.TrueHeading, elapsedHours float32) float32 {
 	radarGS := max(ac.Nav.FlightState.GS, 1)
 	filedGS := s.filedGroundSpeed(ac)
+	if ac.ERAMRoute.Free {
+		return func(pos math.Point2LL, course math.TrueHeading, _ float32) float32 { return filedGS(pos, course) }
+	}
 	return func(pos math.Point2LL, course math.TrueHeading, elapsedHours float32) float32 {
 		// 0 is all radar ground speed, 1 is all filed
 		fade := math.Clamp(elapsedHours/routeLineFadeHours, 0, 1)
@@ -330,13 +336,13 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect, 
 		}
 	}
 
-	// The route is cloned because it is encoded for the RPC reply after the
-	// sim lock has been released.
+	// The scope draws the amended route like a QU line.
+	lineStart, linePoints := ac.ERAMRoute.linePoints()
 	s.eventStream.Post(Event{
 		Type:         FlightPlanDirectEvent,
 		ACID:         acid,
 		ToController: s.State.PrimaryPositionForTCW(tcw),
-		Route:        slices.Clone(ac.ERAMRoute.Ahead()),
+		WaypointInfo: append([]math.Point2LL{lineStart}, linePoints...),
 	})
 
 	s.publish()
@@ -359,6 +365,7 @@ func (s *Sim) ERAMRouteDirect(tcw TCW, callsign av.ADSBCallsign, fix string) {
 		// Undoing the transmission undoes the amendment too.
 		if last := s.lastSTTCommands[tcw]; last != nil && last.Callsign == callsign {
 			last.ERAMRoute, last.FlightPlanRoute, last.AmendedFlightPlanRoute = &before, fpRoute, ac.FlightPlan.Route
+			last.ERAMRouteTime = s.State.SimTime
 		}
 		s.publish()
 	}
@@ -374,7 +381,7 @@ func (s *Sim) amendERAMRoute(ac *Aircraft, fp *FlightPlan, wps []av.Waypoint, i 
 	if j := slices.IndexFunc(old, isNamedFix); j != -1 {
 		frd, _ = db.FormatFRD(old[j].Fix, old[j].Location, ac.Position())
 	}
-	ac.ERAMRoute.amend(wps, i)
+	ac.ERAMRoute.amend(wps, i, ac.Position())
 
 	route := av.WaypointArray(util.FilterSlice(ac.ERAMRoute.Waypoints, func(wp av.Waypoint) bool {
 		return !strings.HasPrefix(wp.Fix, "_")
