@@ -480,3 +480,25 @@ func TestAltitudeInLimits(t *testing.T) {
 		}
 	}
 }
+
+// A QU route line is as bright as an FDB, whatever the track's data block,
+// and brighter by DWELL once dwell emphasis is locked on, but not while the
+// cursor only rests on the data block.
+func TestRouteLineBrightness(t *testing.T) {
+	h := makeDwellTestHarness()
+	ps := h.ep.currentPrefs()
+	for _, callsign := range []av.ADSBCallsign{"AAL1", "DAL2"} { // an FDB and a paired LDB
+		state := h.ep.TrackState[callsign]
+		if h.hover(h.textCenter(callsign)) != callsign {
+			t.Fatalf("%s: the cursor does not dwell on its data block", callsign)
+		}
+		if got := h.ep.routeLineBrightness(state); got != ps.Brightness.FDB {
+			t.Errorf("%s, cursor resting on it: brightness %v, want FDB's %v", callsign, got, ps.Brightness.FDB)
+		}
+		state.UserEmphasis = true
+		if got, want := h.ep.routeLineBrightness(state), ps.Brightness.FDB+ps.Brightness.Dwell; got != want {
+			t.Errorf("%s, dwell locked: brightness %v, want FDB's plus DWELL's %v", callsign, got, want)
+		}
+		state.UserEmphasis = false
+	}
+}
