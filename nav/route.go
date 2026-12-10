@@ -6,6 +6,7 @@ package nav
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -270,6 +271,66 @@ func (nav *Nav) directFix(fix string, turn av.TurnDirection, whenAble bool, simT
 	if err != nil {
 		return unableDirectFix(fix, err)
 	}
+	return nav.flyDirect(wps, source, turn, whenAble, simTime, delayReduction)
+}
+
+// DirectFixes handles "proceed direct X, direct Y, rest of route unchanged":
+// the aircraft goes direct to each of fixes in turn and then on along its
+// route from the last, which must be on it.
+func (nav *Nav) DirectFixes(fixes []string, turn av.TurnDirection, simTime Time,
+	delayReduction time.Duration) speech.CommandIntent {
+	defer nav.record("DirectFixes", fixes, turn, simTime, delayReduction)()
+	route := nav.AssignedWaypoints()
+	last := fixes[len(fixes)-1]
+	i := slices.IndexFunc(route, func(wp av.Waypoint) bool { return wp.Fix == last })
+	if i == -1 {
+		return speech.MakeUnableIntent("unable. {fix} isn't in our route", last)
+	}
+
+	var wps []av.Waypoint
+	for _, fix := range fixes[:len(fixes)-1] {
+		if j := slices.IndexFunc(route[:i], func(wp av.Waypoint) bool { return wp.Fix == fix }); j != -1 {
+			wps = append(wps, route[j])
+			continue
+		}
+		p, ok := nav.lookup().Waypoint(fix)
+		if !ok {
+			p, _, ok = nav.lookup().Airport(fix)
+		}
+		if !ok {
+			return unableDirectFix(fix, ErrInvalidFix)
+		} else if math.NMDistance2LL(p, nav.FlightState.Position) > 150 {
+			return unableDirectFix(fix, ErrFixIsTooFarAway)
+		}
+		wps = append(wps, av.Waypoint{Fix: fix, Location: p})
+	}
+	wps = slices.Concat(wps, route[i:])
+
+	if hold := nav.Heading.Hold; hold != nil && len(nav.Waypoints) > 0 && nav.Waypoints[0].Fix == hold.Hold.Fix {
+		// The route after the holding fix, which the aircraft leaves direct
+		// to the first fix
+		nav.Waypoints = slices.Concat(nav.Waypoints[:1], wps)
+	}
+	intent := nav.flyDirect(wps, waypointSourceRoute, turn, false, simTime, delayReduction)
+	if n, ok := intent.(speech.NavigationIntent); ok {
+		switch n.Type {
+		case speech.NavDirectFix:
+			n.Type = speech.NavDirectFixes
+			fallthrough
+		case speech.NavDirectFixFromHold:
+			n.ThenFixes = strings.Join(fixes[1:], " ")
+			return n
+		}
+	}
+	return intent
+}
+
+// flyDirect sends the aircraft direct to the first of wps, along which it
+// then flies, and returns the pilot's readback. source says where wps came
+// from.
+func (nav *Nav) flyDirect(wps []av.Waypoint, source waypointSource, turn av.TurnDirection, whenAble bool,
+	simTime Time, delayReduction time.Duration) speech.CommandIntent {
+	fix := wps[0].Fix
 
 	// Waypoints from the approach before the clearance: the aircraft tracks
 	// the approach course laterally, but its restrictions don't apply until

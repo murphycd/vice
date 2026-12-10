@@ -683,6 +683,16 @@ func (ac *Aircraft) DirectFix(fix string, turn av.TurnDirection, simTime Time, d
 	return ac.Nav.DirectFix(fix, turn, simTime.NavTime(), delayReduction)
 }
 
+// DirectFixes handles "proceed direct X, direct Y, rest of route unchanged".
+func (ac *Aircraft) DirectFixes(fixes []string, turn av.TurnDirection, simTime Time,
+	delayReduction time.Duration) speech.CommandIntent {
+	fixes = util.MapSlice(fixes, strings.ToUpper)
+	if slices.ContainsFunc(fixes, ac.isDepartureAirport) {
+		return speech.SayAgainIntent{CommandType: speech.SayAgainFix}
+	}
+	return ac.Nav.DirectFixes(fixes, turn, simTime.NavTime(), delayReduction)
+}
+
 // AssignLateralAtAltitude gives the aircraft a heading, turn, or direct-to
 // to start when it leaves alt, if leaving is set, or else when it reaches
 // alt.

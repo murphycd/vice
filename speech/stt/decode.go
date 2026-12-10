@@ -583,6 +583,14 @@ func isDirect(cmd string) bool {
 	return cmd == "SAYAGAIN/FIX"
 }
 
+// isDirectFixes reports whether cmd sends the aircraft direct to several
+// fixes in turn, as "direct X, direct Y, rest of route unchanged" does. It
+// isn't made part of a when-able, at-altitude or hold instruction, which take
+// one fix.
+func isDirectFixes(cmd string) bool {
+	return isDirect(cmd) && strings.Contains(cmd, "..")
+}
+
 // startsAtAltitude reports whether cmd is an instruction that LV and RC
 // can start at an altitude: a heading, the present heading, a turn by
 // degrees, a direct-to, a speed or Mach number with no end, a speed
@@ -592,7 +600,8 @@ func startsAtAltitude(cmd string) bool {
 	case "H", "S", "SPUB", "SMIN", "SMAX", "FC", "TO":
 		return true
 	}
-	if isAbsoluteHeading(cmd) || isDirect(cmd) && cmd != "SAYAGAIN/FIX" && !strings.Contains(cmd, "/") {
+	if isAbsoluteHeading(cmd) || isDirect(cmd) && cmd != "SAYAGAIN/FIX" && !strings.Contains(cmd, "/") &&
+		!isDirectFixes(cmd) {
 		return true
 	}
 	if freq, ok := strings.CutPrefix(cmd, "TO/"); ok {
@@ -649,7 +658,8 @@ func compose(cmds []string, ac *Aircraft) []string {
 	// A heading, "when able", and a direct-to: the pilot flies the heading
 	// until they can go direct.
 	for i := 0; i+2 < len(cmds); i++ {
-		if isAbsoluteHeading(cmds[i]) && cmds[i+1] == whenAbleMarker && isDirect(cmds[i+2]) && cmds[i+2] != "SAYAGAIN/FIX" {
+		if isAbsoluteHeading(cmds[i]) && cmds[i+1] == whenAbleMarker && isDirect(cmds[i+2]) && cmds[i+2] != "SAYAGAIN/FIX" &&
+			!isDirectFixes(cmds[i+2]) {
 			cmds[i] += "/" + cmds[i+2]
 			cmds[i+1], cmds[i+2] = "", ""
 		}
@@ -706,7 +716,8 @@ func compose(cmds []string, ac *Aircraft) []string {
 		}
 		cmds[i] = "SAYAGAIN/FIX"
 		for _, prev := range slices.Backward(cmds[:i]) {
-			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") {
+			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") &&
+				!isDirectFixes(prev) {
 				cmds[i] = "H" + fix + spec
 				break
 			}

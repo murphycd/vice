@@ -279,3 +279,29 @@ func TestDirectFixToDepartureAirportAsksAgain(t *testing.T) {
 		t.Errorf("got %#v, want a request to say the fix again", intent)
 	}
 }
+
+// D<fix>..<fix>, "proceed direct X, direct Y, rest of route unchanged", with
+// LD and RD too. The Deer Park VOR, DPK, is near but off the aircraft's route
+// ONE TWO THREE FOUR KJFK.
+func TestDirectFixesCommand(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		turn    av.TurnDirection
+	}{
+		{"DDPK..FOUR", av.TurnClosest},
+		{"LDDPK..FOUR", av.TurnLeft},
+		{"RDDPK..FOUR", av.TurnRight},
+	} {
+		s, ac := makeFlightPlanDirectSim()
+		intent, err := s.runOneControlCommand(E2ETCW(), ac.ADSBCallsign, tc.command, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.command, err)
+		}
+		if n, ok := intent.(speech.NavigationIntent); !ok || n.Type != speech.NavDirectFixes || n.Turn != tc.turn {
+			t.Errorf("%s: readback %#v, want direct DPK, direct FOUR turning %v", tc.command, intent, tc.turn)
+		}
+		if got, want := routeFixes(ac), []string{"DPK", "FOUR", "KJFK"}; !slices.Equal(got, want) {
+			t.Errorf("%s: route is %v, want %v", tc.command, got, want)
+		}
+	}
+}

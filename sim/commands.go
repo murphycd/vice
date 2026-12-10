@@ -245,6 +245,17 @@ func (s *Sim) DirectFix(tcw TCW, callsign av.ADSBCallsign, fix string, turn av.T
 		})
 }
 
+// DirectFixes handles "proceed direct X, direct Y, rest of route unchanged":
+// the aircraft goes direct to each of fixes in turn and then on along its
+// route from the last, which must be on it.
+func (s *Sim) DirectFixes(tcw TCW, callsign av.ADSBCallsign, fixes []string, turn av.TurnDirection,
+	delayReduction time.Duration) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			return ac.DirectFixes(fixes, turn, s.State.SimTime, delayReduction)
+		})
+}
+
 // DirectFixWhenAble handles "fly heading hdg, when able proceed direct fix",
 // with the turn to the heading given by hdgTurn and the one to the fix by
 // turn.
