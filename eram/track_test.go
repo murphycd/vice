@@ -5,6 +5,7 @@
 package eram
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -477,6 +478,32 @@ func TestAltitudeInLimits(t *testing.T) {
 	for _, alt := range []float32{0, 23349, 40050, 45000} {
 		if altitudeInLimits(alt, limits) {
 			t.Errorf("%.0f: let through %v", alt, limits)
+		}
+	}
+}
+
+// A scope draws only the route lines its own position asked for, though the
+// sim sends every scope every controller's, so another controller's QU
+// doesn't make this scope's QU remove a line it never drew.
+func TestRouteLinesForThisPosition(t *testing.T) {
+	h := makeTrackTestHarness()
+	line := []math.Point2LL{{-73, 40}, {-73, 41}}
+	events := func(pos sim.ControlPosition) []sim.Event {
+		return []sim.Event{
+			{Type: sim.FixCoordinatesEvent, ACID: "AAL123", ToController: pos, WaypointInfo: line},
+			{Type: sim.FlightPlanDirectEvent, ACID: "UAL456", ToController: pos,
+				Route: []av.Waypoint{{Fix: "ONE", Location: line[0]}, {Fix: "TWO", Location: line[1]}}},
+		}
+	}
+
+	h.frame(0, events("2B")...)
+	if len(h.ep.aircraftFixCoordinates) != 0 {
+		t.Errorf("drew another position's route lines: %v", slices.Collect(maps.Keys(h.ep.aircraftFixCoordinates)))
+	}
+	h.frame(time.Second, events("1A")...)
+	for _, acid := range []sim.ACID{"AAL123", "UAL456"} {
+		if c, ok := h.ep.aircraftFixCoordinates[acid]; !ok || !slices.Equal(c.coords, line) {
+			t.Errorf("%s: drew %v, want %v", acid, c.coords, line)
 		}
 	}
 }
