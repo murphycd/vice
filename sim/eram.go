@@ -358,6 +358,27 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 	return ac.ADSBCallsign, readback, nil
 }
 
+// ERAMRouteDirect amends ERAM's route for a direct to fix the aircraft's
+// pilot took, as QU <fix> <FLID> does but without showing the route, for a
+// scope that takes the pilot's instructions as ERAM entries too. A fix not on
+// the route ahead leaves it alone, as does a controller who can't amend the
+// flight plan.
+func (s *Sim) ERAMRouteDirect(tcw TCW, callsign av.ADSBCallsign, fix string) {
+	ac := s.Aircraft[callsign]
+	if ac == nil || ac.FlightPlan == nil || !s.TCWCanModifyFlightPlan(tcw, ac.FlightPlan) {
+		return
+	}
+	if i := ac.ERAMRoute.indexAhead(fix); i != -1 {
+		before, fpRoute := ac.ERAMRoute, ac.FlightPlan.Route
+		s.amendERAMRoute(ac, ac.FlightPlan, nil, i)
+		// Undoing the transmission undoes the amendment too.
+		if last := s.lastSTTCommands[tcw]; last != nil && last.Callsign == callsign {
+			last.ERAMRoute, last.FlightPlanRoute, last.AmendedFlightPlanRoute = &before, fpRoute, ac.FlightPlan.Route
+		}
+		s.publish()
+	}
+}
+
 // amendERAMRoute replaces the points of the aircraft's ERAM route before the
 // one at index i with wps, and the flight plan's route with the amended route
 // from an FRD for the aircraft's present position.

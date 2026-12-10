@@ -19,6 +19,7 @@ type ControlCommandsResult struct {
 	Error              error
 	ReadbackSpokenText string          // Spoken text for TTS synthesis (if readback was generated)
 	ReadbackCallsign   av.ADSBCallsign // Aircraft callsign for the readback
+	DirectFix          string          // The fix of a direct the pilot took, if there was one
 }
 
 // RunAircraftControlCommands executes a space-separated string of control commands for an aircraft
@@ -180,6 +181,12 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 	intents = slices.DeleteFunc(intents, func(intent speech.CommandIntent) bool { return intent == nil })
+	var directFix string
+	for _, intent := range intents {
+		if fix := clearedDirectFix(intent); fix != "" {
+			directFix = fix
+		}
+	}
 	var executed []string
 	for i, command := range commands {
 		if ran[i] {
@@ -204,7 +211,27 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		Error:              cmdErr,
 		ReadbackSpokenText: spokenText,
 		ReadbackCallsign:   callsign,
+		DirectFix:          directFix,
 	}
+}
+
+// clearedDirectFix returns the fix intent clears the pilot direct to, now,
+// out of a hold, when able, or at an altitude, or "" if it isn't a direct.
+func clearedDirectFix(intent speech.CommandIntent) string {
+	switch in := intent.(type) {
+	case speech.NavigationIntent:
+		switch in.Type {
+		case speech.NavDirectFix:
+			return in.Fix
+		case speech.NavDirectFixFromHold:
+			return in.SecondFix
+		}
+	case speech.WhenAbleDirectIntent:
+		return clearedDirectFix(in.Direct)
+	case speech.AtAltitudeIntent:
+		return clearedDirectFix(in.Instruction)
+	}
+	return ""
 }
 
 // executionOrder returns the indices of a transmission's commands in the
@@ -291,6 +318,11 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 	}
 	ac.ConditionalContact = last.ConditionalContact
 	ac.WentAround = last.WentAround
+	// A QU entered since then stays.
+	if last.ERAMRoute != nil && ac.FlightPlan != nil && ac.FlightPlan.Route == last.AmendedFlightPlanRoute {
+		ac.ERAMRoute = *last.ERAMRoute
+		ac.FlightPlan.Route = last.FlightPlanRoute
+	}
 	for i := last.Transmissions; i < len(ac.ControlTransmissions); i++ {
 		ac.ControlTransmissions[i].RolledBack = true
 	}

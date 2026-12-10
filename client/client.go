@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	av "github.com/mmp/vice/aviation"
@@ -50,6 +51,10 @@ type ControlClient struct {
 
 	// Last callsign that replied "AGAIN" - allows controller to repeat command without callsign
 	lastAgainCallsign av.ADSBCallsign
+
+	// directsAmendERAMRoute is whether a direct the pilot takes to a fix on
+	// ERAM's route amends it; see SetDirectsAmendERAMRoute.
+	directsAmendERAMRoute atomic.Bool
 
 	lg *log.Logger
 	mu sync.Mutex
