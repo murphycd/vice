@@ -36,6 +36,14 @@ type TrackState struct {
 	HistoryTracks     [6]historyTrack
 	HistoryTrackIndex int
 
+	// FreeTrack is the sim's FreeTrack at Track's sample, so the position
+	// symbol changes with the radar update.
+	FreeTrack bool
+	// freeTrackPaired is whether the track has been paired since FreeTrack was
+	// taken. One paired after that shows its position symbol at once, so it
+	// takes FreeTrack then.
+	freeTrackPaired bool
+
 	LeaderLineDirection *math.CardinalOrdinalDirection
 	// LeaderLineLength is set by the /<0-3> command; nil follows FDB LDR.
 	LeaderLineLength *int // 0=no line (W/E only), 1=normal (default), 2=2x, 3=3x
@@ -215,6 +223,12 @@ func (ep *Scope) updateRadarTracks(ctx *scope.Context) {
 				}
 			}
 			state.LastScratchpads = sps
+
+			if !state.freeTrackPaired {
+				state.FreeTrack, state.freeTrackPaired = trk.FreeTrack, true
+			}
+		} else {
+			state.freeTrackPaired = false
 		}
 
 		if !updateAll {
@@ -229,6 +243,7 @@ func (ep *Scope) updateRadarTracks(ctx *scope.Context) {
 		state.PreviousTrack = state.Track
 		state.PreviousTrackTime = state.TrackTime
 		state.Track = trk.RadarTrack
+		state.FreeTrack = trk.FreeTrack
 		state.TrackTime = now
 
 		// Update history tracks
@@ -318,7 +333,7 @@ func (ep *Scope) drawTracks(ctx *scope.Context, tracks []sim.Track, transforms s
 func (ep *Scope) drawTrack(trk sim.Track, state *TrackState, ctx *scope.Context,
 	td *renderer.TextDrawBuilder, transforms scope.Transformations, cb *renderer.CommandBuffer) {
 	pos := state.Track.Location
-	// TODO: free tracks, frozen tracks, and coast tracks
+	// TODO: frozen tracks and coast tracks
 	// drawDiamond(ctx, transforms, ep.trackColor(state, trk), pos, ld, cb)
 	font := ep.systemFont[9]
 	// Only paired tracks have FDBs, and so track position symbols.
@@ -326,21 +341,32 @@ func (ep *Scope) drawTrack(trk sim.Track, state *TrackState, ctx *scope.Context,
 	if ep.caDimmed(trk.ADSBCallsign) {
 		color = color.Scale(caDimFactor)
 	}
-	td.AddTextCentered(trackPositionSymbol, transforms.WindowFromLatLongP(pos),
+	td.AddTextCentered(trackPositionSymbol(state), transforms.WindowFromLatLongP(pos),
 		renderer.TextStyle{Font: font, Color: color})
 }
 
-// trackSymbolExtent returns the extent of a track position symbol drawn
+// trackSymbolExtent returns the extent of a track's position symbol drawn
 // at the window position p.
-func (ep *Scope) trackSymbolExtent(p [2]float32) math.Extent2D {
-	ink := ep.systemFont[9].InkBounds(trackPositionSymbol, 0)
+func (ep *Scope) trackSymbolExtent(state *TrackState, p [2]float32) math.Extent2D {
+	ink := ep.systemFont[9].InkBounds(trackPositionSymbol(state), 0)
 	half := [2]float32{ink.Width() / 2, ink.Height() / 2}
 	return math.Extent2D{P0: math.Sub2f(p, half), P1: math.Add2f(p, half)}
 }
 
-// trackPositionSymbol is the track position symbol, at its code point in
-// the EramTracks font.
-const trackPositionSymbol = "\u0000"
+// Track position symbols, at their code points in the EramTracks font (Table 5-3).
+const (
+	flatTrackSymbol = "\u0000" // diamond
+	freeTrackSymbol = "\u0001" // triangle
+)
+
+// trackPositionSymbol returns the triangle while ERAM tracks the aircraft
+// free, with no route or off it, and otherwise the FLAT track's diamond.
+func trackPositionSymbol(state *TrackState) string {
+	if state.FreeTrack {
+		return freeTrackSymbol
+	}
+	return flatTrackSymbol
+}
 
 // Target symbols, at their code points in the EramTargets font (Table 2-3).
 const (

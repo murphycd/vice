@@ -90,12 +90,16 @@ func TestRadarSampleUpdates(t *testing.T) {
 	firstFormat := h.ep.getAltitudeFormat(*trk)
 	vfrSymbol := h.ep.getTarget(*vfr, h.ep.TrackState["N123AB"], 6000)
 
-	// The aircraft moves, climbs, and idents, but nothing the scope shows
-	// changes until the next radar sample.
+	// The aircraft moves, climbs, goes off its route, and idents, but nothing
+	// the scope shows changes until the next radar sample.
 	trk.Location = math.Point2LL{-72.9, 40.1}
 	trk.TransponderAltitude = 21000
+	trk.FreeTrack = true
 	vfr.Ident = true
 	h.frame(eramUpdateInterval - time.Second)
+	if got := trackPositionSymbol(state); got != flatTrackSymbol {
+		t.Errorf("position symbol changed before the update interval: %q", got)
+	}
 	if state.Track.Location != (math.Point2LL{-73, 40}) || state.Track.TransponderAltitude != 20000 {
 		t.Errorf("track sample changed before the update interval: %+v", state.Track)
 	}
@@ -113,6 +117,9 @@ func TestRadarSampleUpdates(t *testing.T) {
 	if got, want := h.ep.getAltitudeFormat(*trk), "300"+upArrow+"210"; got != want {
 		t.Errorf("datablock altitude after update: got %q, want %q", got, want)
 	}
+	if got := trackPositionSymbol(state); got != freeTrackSymbol {
+		t.Errorf("position symbol after update: got %q, want the free track's", got)
+	}
 	if got := h.ep.getTarget(*vfr, h.ep.TrackState["N123AB"], 6000); got != "\u0006" {
 		t.Errorf("ident target symbol after update: got %q", got)
 	}
@@ -121,6 +128,59 @@ func TestRadarSampleUpdates(t *testing.T) {
 	n := len(state.HistoryTracks)
 	if prev := state.HistoryTracks[(state.HistoryTrackIndex-2+n)%n]; prev.Location != (math.Point2LL{-73, 40}) {
 		t.Errorf("history does not hold the previous sample: %+v", prev)
+	}
+}
+
+// A track paired between radar samples shows its position symbol at once, so
+// the symbol is free or FLAT as the sim has it then, and changes with the
+// samples after that.
+func TestFreeTrackPairedBetweenSamples(t *testing.T) {
+	h := makeTrackTestHarness()
+	trk := &sim.Track{RadarTrack: av.RadarTrack{ADSBCallsign: "N123AB", Mode: av.TransponderModeAltitude,
+		Squawk: 0o1200, TransponderAltitude: 5500, Location: math.Point2LL{-73.5, 40}}}
+	h.addTrack(trk)
+	h.frame(0)
+
+	// Paired with a flight plan with no route
+	trk.FlightPlan, trk.FreeTrack = &sim.FlightPlan{ACID: "N123AB"}, true
+	h.frame(time.Second)
+	state := h.ep.TrackState["N123AB"]
+	if got := trackPositionSymbol(state); got != freeTrackSymbol {
+		t.Errorf("position symbol %q just after pairing, want the free track's", got)
+	}
+
+	trk.FreeTrack = false
+	h.frame(2 * time.Second)
+	if got := trackPositionSymbol(state); got != freeTrackSymbol {
+		t.Errorf("position symbol %q before the next sample, want the free track's still", got)
+	}
+	h.frame(eramUpdateInterval)
+	if got := trackPositionSymbol(state); got != flatTrackSymbol {
+		t.Errorf("position symbol %q after the next sample, want the FLAT track's", got)
+	}
+
+	// Dropped and paired again, with no route, before the next sample
+	trk.FlightPlan = nil
+	h.frame(eramUpdateInterval + time.Second)
+	trk.FlightPlan, trk.FreeTrack = &sim.FlightPlan{ACID: "N123AB"}, true
+	h.frame(eramUpdateInterval + 2*time.Second)
+	if got := trackPositionSymbol(state); got != freeTrackSymbol {
+		t.Errorf("position symbol %q just after pairing again, want the free track's", got)
+	}
+}
+
+// The cursor dwells anywhere on a free track's triangle, which is 13 pixels tall,
+// 2 more than the diamond.
+func TestDwellFreeTrackSymbol(t *testing.T) {
+	h := makeDwellTestHarness()
+	state := h.ep.TrackState["AAL1"]
+	edge := math.Add2f(h.transforms.WindowFromLatLongP(state.Track.Location), [2]float32{0, 6})
+	if got := h.hover(edge); got != "" {
+		t.Errorf("dwells on %q 6 pixels above a diamond, want none", got)
+	}
+	state.FreeTrack = true
+	if got := h.hover(edge); got != "AAL1" {
+		t.Errorf("dwells on %q 6 pixels above a triangle, want AAL1", got)
 	}
 }
 
