@@ -82,6 +82,10 @@ func TestSendRouteCoordinates(t *testing.T) {
 		if i == -1 {
 			t.Fatalf("QU %d posted no route coordinates", minutes)
 		}
+		// Only the scope of the position that entered QU draws the line.
+		if to, want := events[i].ToController, s.State.PrimaryPositionForTCW(E2ETCW()); to != want {
+			t.Errorf("QU %d's line is for %q, want %q", minutes, to, want)
+		}
 		return events[i]
 	}
 
@@ -159,6 +163,12 @@ func TestFlightPlanDirect(t *testing.T) {
 		}
 		if pending := s.hasPendingCheckIn(ac.ADSBCallsign); pending == issueDirect {
 			t.Errorf("issueDirect %v: check-in still pending %v", issueDirect, pending)
+		}
+		// Only the scope of the position that entered QU draws the route.
+		if i := slices.IndexFunc(events, func(e Event) bool { return e.Type == FlightPlanDirectEvent }); i == -1 {
+			t.Errorf("issueDirect %v: the amended route wasn't drawn", issueDirect)
+		} else if to, want := events[i].ToController, s.State.PrimaryPositionForTCW(E2ETCW()); to != want {
+			t.Errorf("issueDirect %v: the amended route is drawn for %q, want %q", issueDirect, to, want)
 		}
 	}
 }

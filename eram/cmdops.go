@@ -49,6 +49,7 @@ func registerOpsCommands() {
 	// QU [MINUTES] [TRACK] or QU [TRACK] [MINUTES]: Display route for specified minutes
 	// QU [QU_FLIDS] or QU [MINUTES] [QU_FLIDS]: The same for several flights
 	// QU [FIXES_AND_TRACK]: Amend route for track
+	// Each display entry removes a route that is already displayed instead.
 	registerCommand("QU", handleClearRouteDisplay)
 	registerCommand("QU [TRACK]", handleDefaultRouteDisplay)
 	registerCommand("QU /M [TRACK]", handleMaxRouteDisplay)
@@ -400,8 +401,8 @@ func handleClearRouteDisplay(ep *Scope) {
 }
 
 // displayRoutes requests each track's route display for the given number of
-// minutes, or for all of its route if minutes is -1. Requesting a displayed
-// route again redraws it (2.11).
+// minutes, or for all of its route if minutes is -1. A route that is already
+// displayed is removed instead.
 func displayRoutes(ep *Scope, ctx *scope.Context, trks []*sim.Track, minutes int) (CommandStatus, error) {
 	if slices.ContainsFunc(trks, func(trk *sim.Track) bool { return trk.FlightPlan == nil }) {
 		return CommandStatus{}, ErrIllegalACID
@@ -409,7 +410,12 @@ func displayRoutes(ep *Scope, ctx *scope.Context, trks []*sim.Track, minutes int
 
 	status := CommandStatus{feedbackArea: []string{"ACCEPT", "ROUTE DISPLAY"}}
 	for _, trk := range trks {
-		ep.getQULines(ctx, trk.FlightPlan.ACID, minutes)
+		acid := trk.FlightPlan.ACID
+		if coords, ok := ep.aircraftFixCoordinates[acid]; ok && !coords.deleteTime.Before(ctx.InterpolatedSimTime) {
+			delete(ep.aircraftFixCoordinates, acid)
+		} else {
+			ep.getQULines(ctx, acid, minutes)
+		}
 		status.feedbackArea = append(status.feedbackArea, string(trk.ADSBCallsign)+"/"+trk.FlightPlan.CID)
 	}
 	return status, nil

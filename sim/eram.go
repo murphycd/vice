@@ -361,9 +361,10 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 	// Waypoints are cloned because the route is encoded for the RPC reply after the sim lock has
 	// been released, while updateWaypoints keeps reslicing it.
 	s.eventStream.Post(Event{
-		Type:  FlightPlanDirectEvent,
-		ACID:  acid,
-		Route: slices.Clone(ac.Nav.AssignedWaypoints()),
+		Type:         FlightPlanDirectEvent,
+		ACID:         acid,
+		ToController: s.State.PrimaryPositionForTCW(tcw),
+		Route:        slices.Clone(ac.Nav.AssignedWaypoints()),
 	})
 
 	s.publish()
