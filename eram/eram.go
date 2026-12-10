@@ -248,6 +248,7 @@ func (ep *Scope) Activate(r renderer.Renderer, pl platform.Platform, log *log.Lo
 }
 
 func (ep *Scope) Draw(ctx *scope.Context, cb *renderer.CommandBuffer) {
+	ctx.Client.SetDirectsAmendERAMRoute(!ep.DisableERAMtoRadio)
 	ep.processEvents(ctx)
 	ep.updateCursorOverride(ctx)
 
