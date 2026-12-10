@@ -710,12 +710,24 @@ func (ep *Scope) drawJRings(ctx *scope.Context, tracks []sim.Track,
 	cb.LineWidth(1, ctx.DPIScale)
 }
 
+// routeLineBrightness returns the brightness of a track's QU route line: FDB's
+// whatever its data block, plus DWELL's while dwell emphasis is locked on
+// (5.1.5.9), but not while the cursor merely rests on the data block.
+func (ep *Scope) routeLineBrightness(state *TrackState) scope.Brightness {
+	ps := ep.currentPrefs()
+	return ps.Brightness.FDB + util.Select(state.UserEmphasis, ps.Brightness.Dwell, 0)
+}
+
 func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformations,
 	cb *renderer.CommandBuffer) {
-	ld := renderer.GetColoredLinesDrawBuilder()
+	// Lines with locked dwell emphasis get their own builders, drawn after
+	// the others so they are on top.
+	ld, lockedLD := renderer.GetColoredLinesDrawBuilder(), renderer.GetColoredLinesDrawBuilder()
 	defer renderer.ReturnColoredLinesDrawBuilder(ld)
-	td := renderer.GetTextDrawBuilder()
+	defer renderer.ReturnColoredLinesDrawBuilder(lockedLD)
+	td, lockedTD := renderer.GetTextDrawBuilder(), renderer.GetTextDrawBuilder()
 	defer renderer.ReturnTextDrawBuilder(td)
+	defer renderer.ReturnTextDrawBuilder(lockedTD)
 
 	for acid, info := range ep.aircraftFixCoordinates {
 		trk, ok := ctx.Client.State.GetTrackByACID(acid)
@@ -726,7 +738,11 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		if state == nil {
 			continue
 		}
-		color := ep.datablockBrightness(ctx, *trk).ScaleRGB(colors.yellow)
+		color := ep.routeLineBrightness(state).ScaleRGB(colors.yellow)
+		lines, text := ld, td
+		if state.UserEmphasis {
+			lines, text = lockedLD, lockedTD
+		}
 
 		if len(info.coords) < 2 {
 			continue
@@ -741,7 +757,7 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 			font = ep.ERAMFont(size)
 		}
 		halfBox := font.LookupGlyph('X').AdvanceX / 2
-		ld.AddLineLoop(color, math.Extent2D{P0: boxCenter, P1: boxCenter}.Expand(halfBox).Corners())
+		lines.AddLineLoop(color, math.Extent2D{P0: boxCenter, P1: boxCenter}.Expand(halfBox).Corners())
 		style := renderer.TextStyle{Font: font, Color: color}
 		label := string(acid)
 		// Left-aligned with the box, 2 pixels below it
@@ -749,7 +765,7 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		if info.labelRight {
 			labelPos[0] = boxCenter[0] + halfBox - font.LayoutBounds(label, style.LineSpacing).Width()
 		}
-		td.AddText(label, labelPos, style)
+		text.AddText(label, labelPos, style)
 
 		for i, coordinate := range info.coords {
 			if i+1 >= len(info.coords) {
@@ -762,15 +778,17 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 				p2 := math.Add2f(window, [2]float32{-5, -8})
 				p3 := math.Add2f(window, [2]float32{5, -8})
 				p4 := math.Add2f(window, [2]float32{-5, 8})
-				ld.AddLine(p1, p2, color)
-				ld.AddLine(p3, p4, color)
+				lines.AddLine(p1, p2, color)
+				lines.AddLine(p3, p4, color)
 			} else {
 				windowCoords := transforms.WindowFromLatLongP(coordinate)
-				ld.AddLine(windowCoords, transforms.WindowFromLatLongP(info.coords[i+1]), color)
+				lines.AddLine(windowCoords, transforms.WindowFromLatLongP(info.coords[i+1]), color)
 			}
 		}
 	}
 	transforms.LoadWindowViewingMatrices(cb)
 	ld.GenerateCommands(cb)
 	td.GenerateCommands(cb)
+	lockedLD.GenerateCommands(cb)
+	lockedTD.GenerateCommands(cb)
 }
