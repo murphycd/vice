@@ -14,6 +14,7 @@ import (
 	"github.com/mmp/vice/aviation/db"
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/rand"
+	"github.com/mmp/vice/speech"
 	"github.com/mmp/vice/util"
 	"github.com/mmp/vice/wx"
 )
@@ -1203,5 +1204,86 @@ func TestDirectFixWhenAbleHasHeadingDelay(t *testing.T) {
 	assertNotUnable(t, f.nav.DirectFixWhenAble("DETGY", av.TurnClosest, f.simTime, 0))
 	if d := f.nav.DeferredNavHeading.Time.Sub(f.simTime); d > f.nav.Delays.HeadingFromHeading.Max {
 		t.Errorf("delay %v is longer than the heading delay %v", d, f.nav.Delays.HeadingFromHeading.Max)
+	}
+}
+
+// "Proceed direct X, direct Y, rest of route unchanged": X need not be on the
+// route, Y must be, and the route goes on from Y. Given in a hold, the
+// aircraft leaves the hold direct X along the new route and reads back both.
+// DPK is a VOR off the route.
+func TestDirectFixes(t *testing.T) {
+	newFlight := func() *FlightTest {
+		return NewArrivalFlight(t, ArrivalConfig{
+			Waypoints:        "SAJUL DETGY HAUPT",
+			DepartureAirport: "KMCO",
+			ArrivalAirport:   "KJFK",
+			AircraftType:     "A320",
+			InitialAltitude:  10000,
+			InitialSpeed:     250,
+		})
+	}
+	fixes := func(wps []av.Waypoint) []string {
+		return util.MapSlice(wps, func(wp av.Waypoint) string { return wp.Fix })
+	}
+
+	f := newFlight()
+	intent := f.nav.DirectFixes([]string{"DPK", "HAUPT"}, av.TurnClosest, f.simTime, 0)
+	if n, ok := intent.(speech.NavigationIntent); !ok || n.Type != speech.NavDirectFixes || n.Fix != "DPK" ||
+		n.ThenFixes != "HAUPT" {
+		t.Errorf("readback %#v, want direct DPK, direct HAUPT", intent)
+	}
+	if got := fixes(f.nav.AssignedWaypoints()); len(got) < 2 || got[0] != "DPK" || got[1] != "HAUPT" {
+		t.Errorf("route %v, want DPK HAUPT and on", got)
+	}
+
+	f = newFlight()
+	if _, ok := f.nav.DirectFixes([]string{"DPK", "CAMRN"}, av.TurnClosest, f.simTime, 0).(speech.UnableIntent); !ok {
+		t.Error("direct DPK, direct CAMRN, which isn't on the route, wasn't unable")
+	}
+
+	// In a hold at SAJUL
+	f = newFlight()
+	hold := altitudeTargetTestHold("SAJUL")
+	f.nav.HoldAtFix(f.callsign, "SAJUL", &hold)
+	if f.nav.Heading.Hold == nil {
+		t.Fatal("not holding at SAJUL")
+	}
+	intent = f.nav.DirectFixes([]string{"DPK", "HAUPT"}, av.TurnClosest, f.simTime, 0)
+	if n, ok := intent.(speech.NavigationIntent); !ok || n.Type != speech.NavDirectFixFromHold || n.ThenFixes != "HAUPT" {
+		t.Errorf("readback %#v, want to leave the hold direct DPK, direct HAUPT", intent)
+	}
+	f.nav.departFix(f.nav.Waypoints[0], false, false, f.weather(f.nav.FlightState.Altitude))
+	if got := fixes(f.nav.Waypoints); len(got) < 3 || got[0] != "SAJUL" || got[1] != "DPK" || got[2] != "HAUPT" {
+		t.Errorf("route leaving the hold %v, want SAJUL DPK HAUPT and on", got)
+	}
+}
+
+// "Direct X, direct Y, rest of route unchanged" given before takeoff: the
+// aircraft keeps to the runway's centerline until it is 400' above the field
+// and then flies direct X and on along its route from Y. LWM, the Lawrence
+// VOR, is off the departure's route.
+func TestDirectFixesOnDeparture(t *testing.T) {
+	d := makeCenterlineDeparture(t, nil)
+	intent := d.nav.DirectFixes([]string{"LWM", "EXITF"}, av.TurnClosest, d.simTime, 0)
+	if n, ok := intent.(speech.NavigationIntent); !ok || n.Type != speech.NavDirectFixes || n.Fix != "LWM" ||
+		n.ThenFixes != "EXITF" {
+		t.Fatalf("readback %#v, want direct LWM, direct EXITF", intent)
+	}
+
+	runway := d.nav.FlightState.Heading
+	var aglTurn float32 = -1
+	for range 200 {
+		d.nav.UpdateWithWeather("TEST001", d.wxs, nil, av.FlightRulesIFR, d.simTime, false)
+		d.simTime = d.simTime.Add(time.Second)
+		if aglTurn < 0 && math.HeadingDifference(d.nav.FlightState.Heading, runway) > 3 {
+			aglTurn = d.nav.FlightState.Altitude - float32(d.elevation)
+		}
+	}
+	if aglTurn < 400 {
+		t.Errorf("turned off the centerline at %.0f' above the field; want 400'", aglTurn)
+	}
+	if got := util.MapSlice(d.nav.Waypoints, func(wp av.Waypoint) string { return wp.Fix }); len(got) < 2 ||
+		got[0] != "LWM" || got[1] != "EXITF" {
+		t.Errorf("route %v, want LWM EXITF and on", got)
 	}
 }
