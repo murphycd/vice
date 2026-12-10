@@ -230,7 +230,9 @@ type lastSTTCommand struct {
 	// ERAMRoute and FlightPlanRoute are ERAM's route and the flight plan's
 	// route from before a direct in the transmission amended them, if one
 	// did, and AmendedFlightPlanRoute the flight plan's route after.
+	// ERAMRouteTime is when ERAMRoute was saved.
 	ERAMRoute              *ERAMRoute
+	ERAMRouteTime          Time
 	FlightPlanRoute        string
 	AmendedFlightPlanRoute string
 }

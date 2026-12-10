@@ -491,8 +491,7 @@ func TestRouteLinesForThisPosition(t *testing.T) {
 	events := func(pos sim.ControlPosition) []sim.Event {
 		return []sim.Event{
 			{Type: sim.FixCoordinatesEvent, ACID: "AAL123", ToController: pos, WaypointInfo: line},
-			{Type: sim.FlightPlanDirectEvent, ACID: "UAL456", ToController: pos,
-				Route: []av.Waypoint{{Fix: "ONE", Location: line[0]}, {Fix: "TWO", Location: line[1]}}},
+			{Type: sim.FlightPlanDirectEvent, ACID: "UAL456", ToController: pos, WaypointInfo: line},
 		}
 	}
 

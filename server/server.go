@@ -124,7 +124,8 @@ import (
 // 112: added Arrival.HoldingFix and HeldArrival.HandoffTo; moved HeldArrival Group and Index to Aircraft
 // 114: added Track.OnHeadingLeg
 // 115: added Aircraft.ERAMRoute and AircraftCommandsArgs.AmendERAMRoute
-const ViceSerializeVersion = 115
+// 116: added ERAMRoute.Start, Pos, Free and Rejoin; removed Event.Route
+const ViceSerializeVersion = 116
 
 const ViceServerAddress = "vice.pharr.org"
 const ViceServerPort = 8000 - 90 + ViceRPCVersion

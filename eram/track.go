@@ -167,29 +167,16 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 				}
 			}
 
-		case sim.FixCoordinatesEvent:
-			// Every scope gets every controller's route lines; each draws
-			// only its own.
+		case sim.FixCoordinatesEvent, sim.FlightPlanDirectEvent:
+			// A QU route line, or a QU direct's amended route, drawn the same
+			// way. Every scope gets every controller's route lines; each
+			// draws only its own.
 			if !ctx.UserControlsPosition(event.ToController) {
 				break
 			}
 			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
 				coords:     event.WaypointInfo,
 				truncated:  event.RouteTruncated,
-				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
-			}
-
-		case sim.FlightPlanDirectEvent:
-			if !ctx.UserControlsPosition(event.ToController) {
-				break
-			}
-			// Draw the waypoints like QU /M line
-			var coords []math.Point2LL
-			for _, wp := range event.Route {
-				coords = append(coords, wp.Location)
-			}
-			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
-				coords:     coords,
 				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
 			}
 		}
@@ -735,13 +722,9 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		}
 		color := ep.datablockBrightness(ctx, *trk).ScaleRGB(colors.yellow)
 
-		// Convert aircraft position to window coordinates
-		acWindowPos := transforms.WindowFromLatLongP(state.Track.Location)
-		if len(info.coords) == 0 {
+		if len(info.coords) < 2 {
 			continue
 		}
-		firstFixWindowPos := transforms.WindowFromLatLongP(info.coords[0])
-		ld.AddLine(acWindowPos, firstFixWindowPos, color) // draw a line from the AC to the first fix
 
 		for i, coordinate := range info.coords {
 			if i+1 >= len(info.coords) {

@@ -322,6 +322,8 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 	if last.ERAMRoute != nil && ac.FlightPlan != nil && ac.FlightPlan.Route == last.AmendedFlightPlanRoute {
 		ac.ERAMRoute = *last.ERAMRoute
 		ac.FlightPlan.Route = last.FlightPlanRoute
+		// A free track's line start moves on for the time since.
+		s.updateERAMRoute(ac, float32(s.State.SimTime.Sub(last.ERAMRouteTime).Hours()))
 	}
 	for i := last.Transmissions; i < len(ac.ControlTransmissions); i++ {
 		ac.ControlTransmissions[i].RolledBack = true
