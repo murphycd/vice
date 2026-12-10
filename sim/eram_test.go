@@ -258,6 +258,35 @@ func TestFlightPlanDirectAmendsPendingRoute(t *testing.T) {
 	}
 }
 
+// A QU reroute that doesn't tie into ERAM's route draws the route ERAM has and
+// changes nothing.
+func TestFlightPlanDirectRejectShowsRoute(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	sub := s.eventStream.Subscribe()
+	defer sub.Unsubscribe()
+	route := util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) math.Point2LL { return wp.Location })
+
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA"}, true); err != av.ErrNoMatchingFix {
+		t.Fatalf("QU ALPHA: got %v, want ErrNoMatchingFix", err)
+	}
+	events := sub.Get()
+	if i := slices.IndexFunc(events, func(e Event) bool { return e.Type == FixCoordinatesEvent }); i == -1 {
+		t.Error("rejected QU drew nothing")
+	} else if !slices.Equal(events[i].WaypointInfo, route) {
+		t.Errorf("rejected QU drew %v, want ERAM's route %v", events[i].WaypointInfo, route)
+	}
+	if slices.ContainsFunc(events, func(e Event) bool {
+		return e.Type == FlightPlanDirectEvent || e.Type == RadioTransmissionEvent
+	}) {
+		t.Error("rejected QU amended the route or called the pilot")
+	}
+	for _, got := range [][]string{eramRouteFixes(ac), routeFixes(ac)} {
+		if !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+			t.Errorf("rejected QU changed a route to %v", got)
+		}
+	}
+}
+
 // QU ties into ERAM's route, not the pilot's: after a direct to FOUR by voice,
 // QU ALPHA THREE still ties in at THREE, and a pilot cleared on it rejoins
 // ERAM's route. A fix the aircraft has passed, or one not on the route,
