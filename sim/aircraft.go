@@ -74,6 +74,8 @@ type Aircraft struct {
 
 	// State related to navigation.
 	Nav nav.Nav
+	// ERAMRoute is the route ERAM has, which QU shows and amends.
+	ERAMRoute ERAMRoute
 	// trace records the flight if the sim records traces; see Sim.SetTraces.
 	trace *navtrace.Writer
 

@@ -104,6 +104,7 @@ func (s *Sim) addAircraft(ac Aircraft) {
 		}
 	}
 
+	ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
 	s.Aircraft[ac.ADSBCallsign] = &ac
 	s.beginTrace(&ac)
 
