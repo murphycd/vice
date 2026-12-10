@@ -290,7 +290,8 @@ func flyRouteLeg(pos, legEnd math.Point2LL,
 // others, which may be any location Locate accepts, such as an FRD, are
 // inserted ahead of it. The flight plan's route then starts with an FRD for
 // the aircraft's present position. Only a controller with control of the
-// track may amend it. If issueDirect is set and the controller is talking to
+// track may amend it. If the last fix isn't on the route, the whole route is
+// shown, as QU /M does. If issueDirect is set and the controller is talking to
 // the aircraft, the pilot is also cleared on the amended route, direct to the
 // first fix; the returned callsign and spoken text are those of the pilot's
 // readback. Otherwise the pilot flies on as before.
@@ -326,6 +327,8 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 	last := fixes[len(fixes)-1]
 	i := ac.ERAMRoute.indexAhead(last)
 	if i == -1 {
+		// The scope shows the route the amendment doesn't tie into.
+		_ = s.SendRouteCoordinates(tcw, acid, -1)
 		return "", "", av.ErrNoMatchingFix
 	}
 	s.amendERAMRoute(ac, fp, prefix, i)
