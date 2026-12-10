@@ -332,6 +332,14 @@ func TestRouteLineGroundSpeed(t *testing.T) {
 		t.Errorf("FLAT track: the line starts at %v knots, want the radar 480", gs)
 	}
 
+	// With no route in its flight plan, a free track
+	route := ac.FlightPlan.Route
+	ac.FlightPlan.Route = ""
+	if gs := s.routeLineGroundSpeed(ac)(ac.Nav.FlightState.Position, 180, 0); math.Abs(gs-240) > 0.5 {
+		t.Errorf("no route: the line starts at %v knots, want the filed 240", gs)
+	}
+	ac.FlightPlan.Route = route
+
 	// Turned 6nm off the route: a free track
 	ac.Nav.FlightState.Position = math.Offset2LL(ac.Nav.FlightState.Position, 90, 6)
 	s.updateERAMRoute(ac, 1./3600)
@@ -360,5 +368,38 @@ func TestERAMRouteDirectRollbackFreeTrack(t *testing.T) {
 	}
 	if d := math.NMDistance2LL(ac.ERAMRoute.Pos, math.Offset2LL(start, 180, 3)); d > 0.1 || !ac.ERAMRoute.Free {
 		t.Errorf("line start %.2fnm from 3nm on along the route, free %v", d, ac.ERAMRoute.Free)
+	}
+}
+
+// A track is free while its flight plan has no route or it is off its route,
+// until a QU direct restarts the route at the target.
+func TestFreeTrack(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	s.STARSComputer = makeSTARSComputer("TEST")
+	freeTrack := func() bool { return makeDerivedState(s).Tracks[ac.ADSBCallsign].FreeTrack }
+	s.updateERAMRoute(ac, 1./3600)
+	if freeTrack() {
+		t.Error("free on its route, want FLAT")
+	}
+
+	route := ac.FlightPlan.Route
+	ac.FlightPlan.Route = ""
+	if !freeTrack() {
+		t.Error("FLAT with no route in its flight plan, want free")
+	}
+	ac.FlightPlan.Route = route
+
+	ac.Nav.FlightState.Position = math.Offset2LL(ac.Nav.FlightState.Position, 90, 6)
+	s.updateERAMRoute(ac, 1./3600)
+	if !freeTrack() {
+		t.Error("FLAT 6nm off its route, want free")
+	}
+
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, false); err != nil {
+		t.Fatal(err)
+	}
+	s.updateERAMRoute(ac, 1./3600)
+	if freeTrack() {
+		t.Error("free after QU THREE, want FLAT")
 	}
 }

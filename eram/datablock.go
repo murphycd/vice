@@ -462,8 +462,9 @@ func (ep *Scope) cursorDwellsOn(ctx *scope.Context, trk sim.Track, p [2]float32,
 	if db.textExtent(l).Inside(p) {
 		return true
 	}
-	pos := transforms.WindowFromLatLongP(ep.TrackState[trk.ADSBCallsign].Track.Location)
-	return ep.datablockType(ctx, trk) == FullDatablock && ep.trackSymbolExtent(pos).Inside(p)
+	state := ep.TrackState[trk.ADSBCallsign]
+	pos := transforms.WindowFromLatLongP(state.Track.Location)
+	return ep.datablockType(ctx, trk) == FullDatablock && ep.trackSymbolExtent(state, pos).Inside(p)
 }
 
 // emphasizableDatablock returns a track's data block and its layout as it
