@@ -8751,9 +8751,9 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
             </div><br>
 
             <h3 id="eram-route-display">Route Display</h3>
-            <p><code>QU</code> followed by a FLID or a slew draws the next 20 minutes of the aircraft's route, with
-              an X if the route ends within that time. A number of minutes from 1 to 99 may be given before or
-              after the FLID, as in
+            <p><code>QU</code> followed by a FLID or a slew draws the next 20 minutes of ERAM's route for the
+              aircraft, with an X if the route ends within that time. A number of minutes from 1 to 99 may be given
+              before or after the FLID, as in
               <code>QU 8 AAL123</code>; <code>QU /M</code> displays the entire route. Route displays are removed
               after 15 seconds, and <code>QU</code> by itself removes them all.</p>
             <div class="text-center">
@@ -9315,9 +9315,11 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
             </table>
 
             <h3 id="eram-routes">Routes</h3>
-            <p><code>QU</code> followed by one or more fixes and a FLID amends the aircraft's route direct to the
-              fixes. The last fix must be on the route; the route's fixes before it are removed and the other given
-              fixes are inserted ahead of it. Those other fixes may also be fix-radial-distances, such as
+            <p><code>QU</code> followed by one or more fixes and a FLID amends ERAM's route for the aircraft
+              direct to the fixes. ERAM's route is the one the aircraft had when it appeared, as amended with
+              <code>QU</code>; ERAM isn't told of directs and vectors given to the pilot. The last fix must be on
+              that route ahead of the aircraft; the route's fixes before it are removed and the other given fixes are
+              inserted ahead of it. Those other fixes may also be fix-radial-distances, such as
               <code>JFK090020</code> for 20 nm from JFK on its 090 radial. The amended route starts with a
               fix-radial-distance for the aircraft's position, and it is displayed for 15 seconds. <code>QU</code>
               also <a href="#eram-route-display">displays routes</a>.</p>
@@ -9533,7 +9535,8 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
             <p>Unless &ldquo;Disable ERAM to Radio Commands&rdquo; is set (see <a href="#eram-settings">Settings</a>),
               altitudes assigned with <code>QZ</code> and <code>QQ</code> and speeds set with <code>QS</code> are
               also issued to the pilot, and the pilot of an aircraft whose route is amended with <code>QU</code> is
-              cleared direct to the first fix. Headings set with <code>QS</code> and speeds followed by
+              cleared on the amended route, direct to the first fix, if the pilot is on your frequency. Otherwise
+              <code>QU</code> amends only ERAM's route. Headings set with <code>QS</code> and speeds followed by
               <code>+</code> or <code>-</code> are not issued.</p>
           </section>
 

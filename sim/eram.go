@@ -161,14 +161,9 @@ func (s *Sim) SendRouteCoordinates(tcw TCW, acid ACID, minutes int) (err error) 
 	// ERAM times the line by filed TAS + winds aloft, faded in from radar ground speed
 	groundSpeed := s.routeLineGroundSpeed(ac)
 
-	// The line runs through every point of the route, including latitude
+	// The line runs through every point of ERAM's route, including latitude
 	// and longitude points and FRDs, which are not in the database.
-	waypointPairs := []math.Point2LL{}
-	for _, wyp := range ac.Nav.Waypoints {
-		if !wyp.Location.IsZero() {
-			waypointPairs = append(waypointPairs, wyp.Location)
-		}
-	}
+	waypointPairs := util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) math.Point2LL { return wp.Location })
 
 	if minutes == -1 {
 		s.eventStream.Post(Event{
@@ -289,15 +284,16 @@ func flyRouteLeg(pos, legEnd math.Point2LL,
 	return pos, elapsedHours
 }
 
-// FlightPlanDirect amends the route of the flight with the given ACID as
+// FlightPlanDirect amends ERAM's route for the flight with the given ACID as
 // ERAM's QU <fixes> <FLID> does: the route's fixes before the last of fixes,
-// which must be on the route, are removed, and the others, which may be any
-// location Locate accepts, such as an FRD, are inserted ahead of it. The flight plan's
-// route then starts with an FRD for the aircraft's present position. Only a
-// controller with control of the track may amend it. If issueDirect is set and
-// the controller is talking to the aircraft, the pilot is also cleared direct
-// to the first fix; the returned callsign and spoken text are those of the
-// pilot's readback.
+// which must be on the route ahead of the aircraft, are removed, and the
+// others, which may be any location Locate accepts, such as an FRD, are
+// inserted ahead of it. The flight plan's route then starts with an FRD for
+// the aircraft's present position. Only a controller with control of the
+// track may amend it. If issueDirect is set and the controller is talking to
+// the aircraft, the pilot is also cleared on the amended route, direct to the
+// first fix; the returned callsign and spoken text are those of the pilot's
+// readback. Otherwise the pilot flies on as before.
 // TODO: Migrate to ERAM computer.
 func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect bool) (av.ADSBCallsign, string, error) {
 	fp, ac, _ := s.getFlightPlanForACID(acid)
@@ -325,19 +321,53 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 			Location: loc,
 		}
 	}
-	// The FRD is taken from the first fix of the route being replaced: the
-	// one the pilot has been cleared on, even if they haven't reacted yet.
-	var frd string
-	old := ac.Nav.AssignedWaypoints()
-	if i := slices.IndexFunc(old, isNamedFix); i != -1 {
-		frd, _ = db.FormatFRD(old[i].Fix, old[i].Location, ac.Position())
-	}
 	// The amendment splices in at the last fix in fixes, which must be on
-	// the route.
-	if !ac.Nav.AmendRoute(prefix, fixes[len(fixes)-1]) {
+	// ERAM's route.
+	last := fixes[len(fixes)-1]
+	i := ac.ERAMRoute.indexAhead(last)
+	if i == -1 {
 		return "", "", av.ErrNoMatchingFix
 	}
-	route := av.WaypointArray(util.FilterSlice(ac.Nav.AssignedWaypoints(), func(wp av.Waypoint) bool {
+	s.amendERAMRoute(ac, fp, prefix, i)
+
+	var readback string
+	if issueDirect && s.TCWCanCommandAircraft(tcw, ac) {
+		// A pilot sent direct past the fix without ERAM being told rejoins
+		// ERAM's route.
+		if !ac.Nav.AmendRoute(prefix, last) {
+			ac.Nav.ReplaceRoute(slices.Clone(ac.ERAMRoute.Ahead()))
+		}
+		if intent, err := s.DirectFix(tcw, ac.ADSBCallsign, fixes[0], av.TurnClosest,
+			0 /* delay reduction */); err == nil {
+			readback = s.renderAndPostReadback(ac.ADSBCallsign, tcw, []speech.CommandIntent{intent})
+		}
+	}
+
+	// The route is cloned because it is encoded for the RPC reply after the
+	// sim lock has been released.
+	s.eventStream.Post(Event{
+		Type:  FlightPlanDirectEvent,
+		ACID:  acid,
+		Route: slices.Clone(ac.ERAMRoute.Ahead()),
+	})
+
+	s.publish()
+	return ac.ADSBCallsign, readback, nil
+}
+
+// amendERAMRoute replaces the points of the aircraft's ERAM route before the
+// one at index i with wps, and the flight plan's route with the amended route
+// from an FRD for the aircraft's present position.
+func (s *Sim) amendERAMRoute(ac *Aircraft, fp *FlightPlan, wps []av.Waypoint, i int) {
+	// The FRD is taken from the first fix of the route being replaced.
+	var frd string
+	old := ac.ERAMRoute.Ahead()
+	if j := slices.IndexFunc(old, isNamedFix); j != -1 {
+		frd, _ = db.FormatFRD(old[j].Fix, old[j].Location, ac.Position())
+	}
+	ac.ERAMRoute.amend(wps, i)
+
+	route := av.WaypointArray(util.FilterSlice(ac.ERAMRoute.Waypoints, func(wp av.Waypoint) bool {
 		return !strings.HasPrefix(wp.Fix, "_")
 	}))
 	// Flight plan routes leave off the destination airport, which readouts
@@ -347,27 +377,6 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 	}
 	// "/." marks a route that begins at the present position.
 	fp.Route = "/. " + strings.TrimSpace(frd+" "+route.RouteString())
-
-	// DirectFix fails if the controller isn't talking to the aircraft; the
-	// amendment stands regardless.
-	var readback string
-	if issueDirect {
-		if intent, err := s.DirectFix(tcw, ac.ADSBCallsign, fixes[0], av.TurnClosest,
-			0 /* delay reduction */); err == nil {
-			readback = s.renderAndPostReadback(ac.ADSBCallsign, tcw, []speech.CommandIntent{intent})
-		}
-	}
-
-	// Waypoints are cloned because the route is encoded for the RPC reply after the sim lock has
-	// been released, while updateWaypoints keeps reslicing it.
-	s.eventStream.Post(Event{
-		Type:  FlightPlanDirectEvent,
-		ACID:  acid,
-		Route: slices.Clone(ac.Nav.AssignedWaypoints()),
-	})
-
-	s.publish()
-	return ac.ADSBCallsign, readback, nil
 }
 
 // isNamedFix reports whether wp is at a published fix, navaid, or airport, as

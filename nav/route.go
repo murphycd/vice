@@ -71,6 +71,13 @@ func (nav *Nav) AmendRoute(wps []av.Waypoint, fix string) bool {
 	return true
 }
 
+// ReplaceRoute replaces the assigned route with wps, as a reroute does. A
+// heading the aircraft was given is still flown.
+func (nav *Nav) ReplaceRoute(wps []av.Waypoint) {
+	defer nav.record("ReplaceRoute", wps)()
+	nav.setAssignedWaypoints(wps)
+}
+
 // knowsFix reports whether fix is a fix the pilot can find: one in the
 // database or one on the aircraft's route or assigned approach.
 func (nav *Nav) knowsFix(fix string) bool {
