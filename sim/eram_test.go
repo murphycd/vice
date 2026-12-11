@@ -24,9 +24,9 @@ import (
 var flightPlanDirectOrigin = math.Point2LL{-73.5, 40.5}
 
 // makeFlightPlanDirectSim returns a sim with one associated aircraft on its
-// own navigation along ONE TWO THREE FOUR to KJFK, 5nm north of ONE and on
-// the frequency of the controller at E2ETCW, with its check-in still pending.
-// ALPHA is a scenario fix off the route.
+// own navigation along ONE TWO THREE FOUR to KJFK, which is also ERAM's route,
+// 5nm north of ONE and on the frequency of the controller at E2ETCW, with its
+// check-in still pending. ALPHA is a scenario fix off the route.
 func makeFlightPlanDirectSim() (*Sim, *Aircraft) {
 	o := flightPlanDirectOrigin
 	s := NewTestSim(testLogger())
@@ -41,6 +41,7 @@ func makeFlightPlanDirectSim() (*Sim, *Aircraft) {
 	}
 	ac.AssociateFlightPlan(&FlightPlan{ACID: "AAL123", ArrivalAirport: "KJFK", TrackingController: "125.0",
 		OwningTCW: E2ETCW()})
+	ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
 	s.Aircraft[ac.ADSBCallsign] = ac
 
 	s.PendingContacts["125.0"] = []PendingContact{{ADSBCallsign: ac.ADSBCallsign, TCP: "125.0",
@@ -52,6 +53,11 @@ func makeFlightPlanDirectSim() (*Sim, *Aircraft) {
 // which a direct-to it hasn't yet reacted to may have replaced.
 func routeFixes(ac *Aircraft) []string {
 	return util.MapSlice(ac.Nav.AssignedWaypoints(), func(wp av.Waypoint) string { return wp.Fix })
+}
+
+// eramRouteFixes returns the fixes of ERAM's route the aircraft hasn't passed.
+func eramRouteFixes(ac *Aircraft) []string {
+	return util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) string { return wp.Fix })
 }
 
 // presentPositionFRD returns the FRD FlightPlanDirect should start the flight
@@ -122,13 +128,20 @@ func TestSendRouteCoordinates(t *testing.T) {
 	if got := qu(4).WaypointInfo; len(got) != 3 || math.NMDistance2LL(got[2], want) > 0.05 {
 		t.Errorf("QU 4 from a radar 60 knots drew %v, want the end at %v", got, want)
 	}
+
+	// ERAM isn't told of a direct by voice, so its route is still drawn
+	ac.Nav.Waypoints = ac.Nav.Waypoints[3:] // the pilot flying direct FOUR
+	if e := qu(-1); !slices.Equal(e.WaypointInfo, route) {
+		t.Errorf("QU /M after a direct by voice drew %v, want ERAM's route %v", e.WaypointInfo, route)
+	}
 }
 
-// TestFlightPlanDirect checks that QU ALPHA THREE amends the route to ALPHA
+// TestFlightPlanDirect checks that QU ALPHA THREE amends ERAM's route to ALPHA
 // THREE FOUR KJFK, with the flight plan's route starting at an FRD off ONE and
 // leaving off the destination, as flight plan routes do, and,
-// when the controller asks for it, clears the pilot direct: the pilot reads
-// it back and doesn't check in again afterward.
+// when the controller asks for it, clears the pilot on it: the pilot reads
+// it back and doesn't check in again afterward. Otherwise the pilot flies on
+// as before.
 func TestFlightPlanDirect(t *testing.T) {
 	for _, issueDirect := range []bool{false, true} {
 		s, ac := makeFlightPlanDirectSim()
@@ -142,8 +155,15 @@ func TestFlightPlanDirect(t *testing.T) {
 			t.Fatalf("issueDirect %v: %v", issueDirect, err)
 		}
 
-		if got := routeFixes(ac); !slices.Equal(got, []string{"ALPHA", "THREE", "FOUR", "KJFK"}) {
-			t.Errorf("issueDirect %v: route is %v, want [ALPHA THREE FOUR KJFK]", issueDirect, got)
+		if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ALPHA", "THREE", "FOUR", "KJFK"}) {
+			t.Errorf("issueDirect %v: ERAM's route is %v, want [ALPHA THREE FOUR KJFK]", issueDirect, got)
+		}
+		pilotRoute := []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}
+		if issueDirect {
+			pilotRoute = []string{"ALPHA", "THREE", "FOUR", "KJFK"}
+		}
+		if got := routeFixes(ac); !slices.Equal(got, pilotRoute) {
+			t.Errorf("issueDirect %v: pilot's route is %v, want %v", issueDirect, got, pilotRoute)
 		}
 		if route, want := ac.FlightPlan.Route, "/. "+frd+" ALPHA THREE FOUR"; route != want {
 			t.Errorf("issueDirect %v: flight plan route is %q, want %q", issueDirect, route, want)
@@ -165,7 +185,8 @@ func TestFlightPlanDirect(t *testing.T) {
 
 // TestFlightPlanDirectNeedsTrackControl checks that a controller without
 // control of the track can't amend its route, and that one who has it but
-// isn't talking to the pilot amends it without a radio call.
+// isn't talking to the pilot amends ERAM's route without a radio call,
+// leaving the pilot's alone.
 func TestFlightPlanDirectNeedsTrackControl(t *testing.T) {
 	s, ac := makeFlightPlanDirectSim()
 	delete(s.PrivilegedTCWs, E2ETCW())
@@ -174,8 +195,8 @@ func TestFlightPlanDirectNeedsTrackControl(t *testing.T) {
 	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true); err != av.ErrOtherControllerHasTrack {
 		t.Errorf("amending another controller's track: got %v, want ErrOtherControllerHasTrack", err)
 	}
-	if got := routeFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
-		t.Errorf("refused amendment changed the route to %v", got)
+	if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+		t.Errorf("refused amendment changed ERAM's route to %v", got)
 	}
 
 	ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "125.0", E2ETCW()
@@ -184,8 +205,11 @@ func TestFlightPlanDirectNeedsTrackControl(t *testing.T) {
 	if err != nil {
 		t.Fatalf("amending own track: %v", err)
 	}
-	if got := routeFixes(ac); !slices.Equal(got, []string{"THREE", "FOUR", "KJFK"}) {
-		t.Errorf("route is %v, want [THREE FOUR KJFK]", got)
+	if got := eramRouteFixes(ac); !slices.Equal(got, []string{"THREE", "FOUR", "KJFK"}) {
+		t.Errorf("ERAM's route is %v, want [THREE FOUR KJFK]", got)
+	}
+	if got := routeFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+		t.Errorf("pilot on another frequency was rerouted to %v", got)
 	}
 	if readback != "" {
 		t.Errorf("pilot on another frequency read back %q", readback)
@@ -202,7 +226,7 @@ func TestFlightPlanDirectToLocation(t *testing.T) {
 	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA090030", "FOUR"}, false); err != nil {
 		t.Fatal(err)
 	}
-	if wp := ac.Nav.Waypoints[0]; wp.Fix != "ALPHA090030" {
+	if wp := ac.ERAMRoute.Waypoints[0]; wp.Fix != "ALPHA090030" {
 		t.Errorf("first waypoint is %s, want ALPHA090030", wp.Fix)
 	} else if d := math.NMDistance2LL(wp.Location, s.State.Fixes["ALPHA"]); math.Abs(d-30) > 0.3 {
 		t.Errorf("ALPHA090030 is %.1fnm from ALPHA", d)
@@ -217,22 +241,206 @@ func TestFlightPlanDirectToLocation(t *testing.T) {
 // fly: the pilot can then be cleared direct to the amendment's first fix, and
 // the amendment isn't lost when the earlier clearance takes effect.
 func TestFlightPlanDirectAmendsPendingRoute(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	if _, err := s.DirectFix(E2ETCW(), ac.ADSBCallsign, "TWO", av.TurnClosest, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := routeFixes(ac); !slices.Equal(got, []string{"ALPHA", "THREE", "FOUR", "KJFK"}) {
+		t.Errorf("cleared route is %v, want [ALPHA THREE FOUR KJFK]", got)
+	}
+	if strings.Contains(readback, "unable") {
+		t.Errorf("pilot read back %q", readback)
+	}
+}
+
+// A QU reroute that doesn't tie into ERAM's route draws the route ERAM has and
+// changes nothing.
+func TestFlightPlanDirectRejectShowsRoute(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	sub := s.eventStream.Subscribe()
+	defer sub.Unsubscribe()
+	route := util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) math.Point2LL { return wp.Location })
+
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA"}, true); err != av.ErrNoMatchingFix {
+		t.Fatalf("QU ALPHA: got %v, want ErrNoMatchingFix", err)
+	}
+	events := sub.Get()
+	if i := slices.IndexFunc(events, func(e Event) bool { return e.Type == FixCoordinatesEvent }); i == -1 {
+		t.Error("rejected QU drew nothing")
+	} else if !slices.Equal(events[i].WaypointInfo, route) {
+		t.Errorf("rejected QU drew %v, want ERAM's route %v", events[i].WaypointInfo, route)
+	}
+	if slices.ContainsFunc(events, func(e Event) bool {
+		return e.Type == FlightPlanDirectEvent || e.Type == RadioTransmissionEvent
+	}) {
+		t.Error("rejected QU amended the route or called the pilot")
+	}
+	for _, got := range [][]string{eramRouteFixes(ac), routeFixes(ac)} {
+		if !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+			t.Errorf("rejected QU changed a route to %v", got)
+		}
+	}
+}
+
+// QU ties into ERAM's route, not the pilot's: after a direct to FOUR by voice,
+// QU ALPHA THREE still ties in at THREE, and a pilot cleared on it rejoins
+// ERAM's route. A fix the aircraft has passed, or one not on the route,
+// doesn't tie in.
+func TestFlightPlanDirectERAMRoute(t *testing.T) {
 	for _, issueDirect := range []bool{false, true} {
 		s, ac := makeFlightPlanDirectSim()
-		if _, err := s.DirectFix(E2ETCW(), ac.ADSBCallsign, "TWO", av.TurnClosest, 0); err != nil {
+		if _, err := s.DirectFix(E2ETCW(), ac.ADSBCallsign, "FOUR", av.TurnClosest, 0); err != nil {
 			t.Fatal(err)
 		}
+		if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+			t.Fatalf("a direct by voice changed ERAM's route to %v", got)
+		}
 
-		_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, issueDirect)
-		if err != nil {
+		ac.ERAMRoute.passed("ONE")
+		for _, fix := range []string{"ONE", "ALPHA"} {
+			if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{fix}, issueDirect); err != av.ErrNoMatchingFix {
+				t.Errorf("issueDirect %v: QU %s: got %v, want ErrNoMatchingFix", issueDirect, fix, err)
+			}
+		}
+		if got := eramRouteFixes(ac); !slices.Equal(got, []string{"TWO", "THREE", "FOUR", "KJFK"}) {
+			t.Errorf("issueDirect %v: rejected amendments changed ERAM's route to %v", issueDirect, got)
+		}
+
+		if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, issueDirect); err != nil {
 			t.Fatalf("issueDirect %v: %v", issueDirect, err)
 		}
-		if got := routeFixes(ac); !slices.Equal(got, []string{"ALPHA", "THREE", "FOUR", "KJFK"}) {
-			t.Errorf("issueDirect %v: cleared route is %v, want [ALPHA THREE FOUR KJFK]", issueDirect, got)
+		if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ALPHA", "THREE", "FOUR", "KJFK"}) {
+			t.Errorf("issueDirect %v: ERAM's route is %v, want [ALPHA THREE FOUR KJFK]", issueDirect, got)
 		}
-		if strings.Contains(readback, "unable") {
-			t.Errorf("issueDirect %v: pilot read back %q", issueDirect, readback)
+		pilotRoute := []string{"FOUR", "KJFK"}
+		if issueDirect {
+			pilotRoute = []string{"ALPHA", "THREE", "FOUR", "KJFK"}
 		}
+		if got := routeFixes(ac); !slices.Equal(got, pilotRoute) {
+			t.Errorf("issueDirect %v: pilot's route is %v, want %v", issueDirect, got, pilotRoute)
+		}
+	}
+}
+
+// A direct the pilot took amends ERAM's route as QU does, without drawing it,
+// if it's to a fix on the route and the controller can amend the flight plan.
+func TestERAMRouteDirect(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	frd := presentPositionFRD(t, ac)
+	sub := s.eventStream.Subscribe()
+	defer sub.Unsubscribe()
+	unchanged := func(step string) {
+		t.Helper()
+		if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+			t.Errorf("%s changed ERAM's route to %v", step, got)
+		}
+	}
+
+	s.ERAMRouteDirect(E2ETCW(), ac.ADSBCallsign, "ALPHA")
+	unchanged("a direct off the route")
+
+	delete(s.PrivilegedTCWs, E2ETCW())
+	ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "126.0", "OTHER"
+	s.ERAMRouteDirect(E2ETCW(), ac.ADSBCallsign, "THREE")
+	unchanged("a direct from a controller without the track")
+
+	ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "125.0", E2ETCW()
+	s.ERAMRouteDirect(E2ETCW(), ac.ADSBCallsign, "THREE")
+	if got := eramRouteFixes(ac); !slices.Equal(got, []string{"THREE", "FOUR", "KJFK"}) {
+		t.Errorf("ERAM's route is %v, want [THREE FOUR KJFK]", got)
+	}
+	if route, want := ac.FlightPlan.Route, "/. "+frd+" THREE FOUR"; route != want {
+		t.Errorf("flight plan route is %q, want %q", route, want)
+	}
+	if slices.ContainsFunc(sub.Get(), func(e Event) bool {
+		return e.Type == FlightPlanDirectEvent || e.Type == FixCoordinatesEvent
+	}) {
+		t.Error("the amended route was drawn")
+	}
+}
+
+// A transmission's result names the fix of a direct the pilot took, and only
+// then.
+func TestRunControlCommandsDirectFix(t *testing.T) {
+	for _, tc := range []struct {
+		cmds, want   string
+		holding      bool
+		descendingTo float32
+	}{
+		{cmds: "DTHREE", want: "THREE"},
+		{cmds: "H090 DFOUR", want: "FOUR"},
+		{cmds: "H090/DFOUR", want: "FOUR"},
+		{cmds: "RC20/DFOUR", want: "FOUR", descendingTo: 2000},
+		{cmds: "DFOUR", want: "FOUR", holding: true},
+		{cmds: "DZZZZ"}, // unable
+		{cmds: "H090"},
+		{cmds: "RC20/H090", descendingTo: 2000},
+	} {
+		s, ac := makeFlightPlanDirectSim()
+		if tc.holding {
+			ac.Nav.Heading = nav.Heading{Hold: &nav.FlyHold{
+				Hold:        av.Hold{Fix: "ONE", InboundCourse: 180, TurnDirection: av.TurnRight, LegMinutes: 1},
+				FixLocation: ac.Nav.Waypoints[0].Location,
+			}}
+			ac.Nav.FixAssignments = make(map[string]nav.FixAssignment)
+		}
+		if tc.descendingTo != 0 {
+			ac.Nav.Altitude.Assigned = &tc.descendingTo
+		}
+		if got := s.RunAircraftControlCommands(E2ETCW(), "AAL123", tc.cmds, 0, 0, "").DirectFix; got != tc.want {
+			t.Errorf("%s: direct fix %q, want %q", tc.cmds, got, tc.want)
+		}
+	}
+}
+
+// Undoing a transmission undoes the amendment its direct made to ERAM's
+// route, unless the route was amended again since.
+func TestERAMRouteDirectRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name, undo string
+		quAfter    bool
+		want       []string
+	}{
+		{name: "rollback", undo: "ROLLBACK", want: []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}},
+		{name: "correction to another aircraft", undo: "CORRECTION",
+			want: []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}},
+		{name: "QU since", undo: "ROLLBACK", quAfter: true, want: []string{"FOUR", "KJFK"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeFlightPlanDirectSim()
+			fpRoute := ac.FlightPlan.Route
+			other := MakeTestAircraft("UAL456", "22L")
+			other.ControllerFrequency = ac.ControllerFrequency
+			s.Aircraft[other.ADSBCallsign] = other
+
+			res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "DTHREE", 0, 0, "")
+			s.ERAMRouteDirect(E2ETCW(), ac.ADSBCallsign, res.DirectFix)
+			if got := eramRouteFixes(ac); !slices.Equal(got, []string{"THREE", "FOUR", "KJFK"}) {
+				t.Fatalf("ERAM's route is %v after DTHREE", got)
+			}
+			if tc.quAfter {
+				if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"FOUR"}, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if tc.undo == "ROLLBACK" {
+				s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "ROLLBACK", 0, 0, "")
+			} else {
+				s.RunAircraftControlCommands(E2ETCW(), other.ADSBCallsign, "CORRECTION H090", 0, 0, "")
+			}
+			if got := eramRouteFixes(ac); !slices.Equal(got, tc.want) {
+				t.Errorf("ERAM's route is %v, want %v", got, tc.want)
+			}
+			if !tc.quAfter && ac.FlightPlan.Route != fpRoute {
+				t.Errorf("flight plan route is %q, want %q", ac.FlightPlan.Route, fpRoute)
+			}
+		})
 	}
 }
 

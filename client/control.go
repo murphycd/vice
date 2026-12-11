@@ -454,6 +454,14 @@ func (c *ControlClient) FlightPlanDirect(acid sim.ACID, fixes []string, issueDir
 	c.addCall(call)
 }
 
+// SetDirectsAmendERAMRoute sets whether a direct the pilot takes to a fix on
+// ERAM's route also amends it, as QU does. The ERAM scope sets it when it
+// sends ERAM entries to the radio, and so takes the pilot's instructions as
+// entries too.
+func (c *ControlClient) SetDirectsAmendERAMRoute(amend bool) {
+	c.directsAmendERAMRoute.Store(amend)
+}
+
 func (c *ControlClient) RunAircraftCommands(req AircraftCommandRequest,
 	handleResult func(err error, remainingInput string)) {
 	// Determine if TTS is enabled for this command
@@ -478,6 +486,7 @@ func (c *ControlClient) RunAircraftCommands(req AircraftCommandRequest,
 		STTDuration:     req.STTDuration,
 		AudioDuration:   req.AudioDuration,
 		STTTranscript:   req.STTTranscript,
+		AmendERAMRoute:  c.directsAmendERAMRoute.Load(),
 	}, &result, nil),
 		func(err error) {
 			rpcDuration := time.Since(rpcStart)
