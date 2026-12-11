@@ -70,6 +70,7 @@ type TrackState struct {
 type aircraftFixCoordinates struct {
 	coords     []math.Point2LL
 	truncated  bool // the time ran out before the route did, so no X
+	labelRight bool // the ACID goes right-aligned under the box
 	deleteTime sim.Time
 }
 
@@ -167,23 +168,21 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 				}
 			}
 
-		case sim.FixCoordinatesEvent:
-			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
+		case sim.FixCoordinatesEvent, sim.FlightPlanDirectEvent:
+			// A QU route line, or a QU direct's amended route, drawn the same way
+			fc := aircraftFixCoordinates{
 				coords:     event.WaypointInfo,
 				truncated:  event.RouteTruncated,
 				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
 			}
-
-		case sim.FlightPlanDirectEvent:
-			// Draw the waypoints like QU /M line
-			var coords []math.Point2LL
-			for _, wp := range event.Route {
-				coords = append(coords, wp.Location)
+			// The ACID goes under the box away from the target, and stays
+			// there as the target moves: the line is a fixed drawing.
+			if trk, ok := ctx.Client.State.GetTrackByACID(event.ACID); ok && len(fc.coords) > 0 {
+				if state := ep.TrackState[trk.ADSBCallsign]; state != nil {
+					fc.labelRight = state.Track.Location[0] > fc.coords[0][0]
+				}
 			}
-			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
-				coords:     coords,
-				deleteTime: ctx.InterpolatedSimTime.Add(15 * time.Second),
-			}
+			ep.aircraftFixCoordinates[event.ACID] = fc
 		}
 	}
 }
@@ -711,10 +710,24 @@ func (ep *Scope) drawJRings(ctx *scope.Context, tracks []sim.Track,
 	cb.LineWidth(1, ctx.DPIScale)
 }
 
+// routeLineBrightness returns the brightness of a track's QU route line: FDB's
+// whatever its data block, plus DWELL's while dwell emphasis is locked on
+// (5.1.5.9), but not while the cursor merely rests on the data block.
+func (ep *Scope) routeLineBrightness(state *TrackState) scope.Brightness {
+	ps := ep.currentPrefs()
+	return ps.Brightness.FDB + util.Select(state.UserEmphasis, ps.Brightness.Dwell, 0)
+}
+
 func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformations,
 	cb *renderer.CommandBuffer) {
-	ld := renderer.GetColoredLinesDrawBuilder()
+	// Lines with locked dwell emphasis get their own builders, drawn after
+	// the others so they are on top.
+	ld, lockedLD := renderer.GetColoredLinesDrawBuilder(), renderer.GetColoredLinesDrawBuilder()
 	defer renderer.ReturnColoredLinesDrawBuilder(ld)
+	defer renderer.ReturnColoredLinesDrawBuilder(lockedLD)
+	td, lockedTD := renderer.GetTextDrawBuilder(), renderer.GetTextDrawBuilder()
+	defer renderer.ReturnTextDrawBuilder(td)
+	defer renderer.ReturnTextDrawBuilder(lockedTD)
 
 	for acid, info := range ep.aircraftFixCoordinates {
 		trk, ok := ctx.Client.State.GetTrackByACID(acid)
@@ -725,15 +738,34 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 		if state == nil {
 			continue
 		}
-		color := ep.datablockBrightness(ctx, *trk).ScaleRGB(colors.yellow)
+		color := ep.routeLineBrightness(state).ScaleRGB(colors.yellow)
+		lines, text := ld, td
+		if state.UserEmphasis {
+			lines, text = lockedLD, lockedTD
+		}
 
-		// Convert aircraft position to window coordinates
-		acWindowPos := transforms.WindowFromLatLongP(state.Track.Location)
-		if len(info.coords) == 0 {
+		if len(info.coords) < 2 {
 			continue
 		}
-		firstFixWindowPos := transforms.WindowFromLatLongP(info.coords[0])
-		ld.AddLine(acWindowPos, firstFixWindowPos, color) // draw a line from the AC to the first fix
+		// The line starts in a small box, with the ACID below it in the next
+		// font smaller than the data block's where there is one
+		boxCenter := transforms.WindowFromLatLongP(info.coords[0])
+		fdbSize := ep.currentPrefs().FDBSize
+		fdbFont := ep.ERAMFont(fdbSize)
+		font := fdbFont
+		for size := min(fdbSize, maxERAMFontSize) - 1; size >= 1 && font == fdbFont; size-- {
+			font = ep.ERAMFont(size)
+		}
+		halfBox := font.LookupGlyph('X').AdvanceX / 2
+		lines.AddLineLoop(color, math.Extent2D{P0: boxCenter, P1: boxCenter}.Expand(halfBox).Corners())
+		style := renderer.TextStyle{Font: font, Color: color}
+		label := string(acid)
+		// Left-aligned with the box, 2 pixels below it
+		labelPos := [2]float32{boxCenter[0] - halfBox, boxCenter[1] - halfBox - 2}
+		if info.labelRight {
+			labelPos[0] = boxCenter[0] + halfBox - font.LayoutBounds(label, style.LineSpacing).Width()
+		}
+		text.AddText(label, labelPos, style)
 
 		for i, coordinate := range info.coords {
 			if i+1 >= len(info.coords) {
@@ -746,13 +778,17 @@ func (ep *Scope) drawQULines(ctx *scope.Context, transforms scope.Transformation
 				p2 := math.Add2f(window, [2]float32{-5, -8})
 				p3 := math.Add2f(window, [2]float32{5, -8})
 				p4 := math.Add2f(window, [2]float32{-5, 8})
-				ld.AddLine(p1, p2, color)
-				ld.AddLine(p3, p4, color)
+				lines.AddLine(p1, p2, color)
+				lines.AddLine(p3, p4, color)
 			} else {
 				windowCoords := transforms.WindowFromLatLongP(coordinate)
-				ld.AddLine(windowCoords, transforms.WindowFromLatLongP(info.coords[i+1]), color)
+				lines.AddLine(windowCoords, transforms.WindowFromLatLongP(info.coords[i+1]), color)
 			}
 		}
 	}
+	transforms.LoadWindowViewingMatrices(cb)
 	ld.GenerateCommands(cb)
+	td.GenerateCommands(cb)
+	lockedLD.GenerateCommands(cb)
+	lockedTD.GenerateCommands(cb)
 }
