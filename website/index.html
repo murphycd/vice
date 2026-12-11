@@ -9321,7 +9321,12 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
               vectors don't change it. The last fix must be on
               that route ahead of the aircraft, or the entry is rejected and the route is displayed; the route's
               fixes before it are removed and the other given fixes are inserted ahead of it. Those other fixes may also be fix-radial-distances, such as
-              <code>JFK090020</code> for 20 nm from JFK on its 090 radial. The amended route starts with a
+              <code>JFK090020</code> for 20 nm from JFK on its 090 radial, or latitudes and longitudes, such as
+              <code>4030N/07345W</code>. The last fix may be one of those too: within 2 nm of a point of the route
+              ahead it ties in there, and otherwise within 2 nm of a leg of the route ahead it replaces the route
+              up to the end of that leg. A click on the scope picks a fix: the closest fix within 2 nm, or else
+              the closest airport within 2 nm, or else the latitude and longitude. A click for the last fix is
+              always its latitude and longitude. The amended route starts with a
               fix-radial-distance for the aircraft's position, and it is displayed for 15 seconds. <code>QU</code>
               also <a href="#eram-route-display">displays routes</a>.</p>
 

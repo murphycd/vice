@@ -5,6 +5,7 @@
 package eram
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -31,6 +32,9 @@ func TestFixesAndTrackParser(t *testing.T) {
 	}
 
 	clicked := &CommandInput{mousePositions: []math.Point2LL{{-73, 40}}, trackCallsigns: []av.ADSBCallsign{"AAL123"}}
+	// Picks at ALPHA and in the South Atlantic, far from any fix, then the track
+	picked := &CommandInput{mousePositions: []math.Point2LL{{-73, 40}, {-30.5, -40.25}, {-73, 40}},
+		trackCallsigns: []av.ADSBCallsign{"AAL123", "", "AAL123"}}
 
 	var p fixesAndTrackParser
 	for _, tc := range []struct {
@@ -41,6 +45,11 @@ func TestFixesAndTrackParser(t *testing.T) {
 		{"GDM BOSOX 123", &CommandInput{}, []string{"GDM", "BOSOX"}},
 		{"ALPHA090030 BOSOX 123", &CommandInput{}, []string{"ALPHA090030", "BOSOX"}},
 		{"GDM " + locationSymbol, clicked, []string{"GDM"}},
+		{locationSymbol + " " + locationSymbol + " " + locationSymbol, picked, []string{"ALPHA", "4015S/03030W"}},
+		{locationSymbol + " GDM " + locationSymbol + " " + locationSymbol, picked, []string{"ALPHA", "GDM", "4015S/03030W"}},
+		// A picked last point stays a location, even on a fix.
+		{"GDM " + locationSymbol + " " + locationSymbol, &CommandInput{mousePositions: []math.Point2LL{{-73, 40}, {-73, 40}},
+			trackCallsigns: []av.ADSBCallsign{"", "AAL123"}}, []string{"GDM", "4000N/07300W"}},
 		{"20 " + locationSymbol, clicked, nil},
 		{"BOSOX 999", &CommandInput{}, nil},
 		{"BOSOX", &CommandInput{}, nil},
@@ -60,6 +69,36 @@ func TestFixesAndTrackParser(t *testing.T) {
 		ft := v.(fixesAndTrack)
 		if !slices.Equal(ft.fixes, tc.fixes) || ft.trk == nil || ft.trk.ADSBCallsign != "AAL123" {
 			t.Errorf("%q: got fixes %v for %v, want %v for AAL123", tc.text, ft.fixes, ft.trk, tc.fixes)
+		}
+	}
+}
+
+// A trackball pick in a QU reroute stands for the closest fix within 2nm,
+// else the closest airport within 2nm, else its latitude and longitude. The
+// points are in the South Atlantic, far from the database's fixes and
+// airports.
+func TestRoutePickFix(t *testing.T) {
+	db.InitDB()
+	ctx := &scope.Context{Client: &client.ControlClient{}}
+	fix := math.Point2LL{-30, -40}
+	ctx.Client.State.Fixes = map[string]math.Point2LL{"BRAVO": fix, "CHRLY": math.Offset2LL(fix, 90, 1.5),
+		"_BRAVO_OUT": math.Offset2LL(fix, 180, 2)}
+	ctx.Client.State.Airports = map[av.ICAOAirportCode]*av.Airport{
+		"KZZZ": {Location: math.Offset2LL(fix, 270, 2.5)},
+	}
+	for _, tc := range []struct {
+		p    math.Point2LL
+		want string
+	}{
+		{math.Offset2LL(fix, 0, 1.9), "BRAVO"},
+		{math.Offset2LL(fix, 90, 1), "CHRLY"},             // the closer fix
+		{math.Offset2LL(fix, 270, 1.9), "BRAVO"},          // a fix before a closer airport
+		{math.Offset2LL(fix, 270, 4.3), "KZZZ"},           // no fix within 2nm
+		{math.Offset2LL(fix, 180, 2.4), "4002S/03000W"},   // nothing within 2nm but a scenario point
+		{math.Point2LL{-30.999, -40.999}, "4100S/03100W"}, // minutes rounded
+	} {
+		if got := routePickFix(ctx, tc.p); got != tc.want {
+			t.Errorf("pick at %v: got %q, want %q", tc.p, got, tc.want)
 		}
 	}
 }
@@ -260,6 +299,48 @@ func TestAltVFRParser(t *testing.T) {
 	for _, text := range []string{"VFR/95 AAL123", "OTP/1050 AAL123", "VFR/ AAL123"} {
 		if _, _, ok, err := p.Parse(nil, nil, &CommandInput{}, text); !ok || err == nil {
 			t.Errorf("%q: got ok %v, error %v; want a format error", text, ok, err)
+		}
+	}
+}
+
+// A pick on a track and then a CID reroutes the CID's flight to the pick, even
+// for a CID that reads as a count of minutes, like 045.
+func TestQUPickOnTrackThenCID(t *testing.T) {
+	db.InitDB()
+	ctx := &scope.Context{Client: &client.ControlClient{}}
+	ctx.Client.State.Tracks = map[av.ADSBCallsign]*sim.Track{
+		"AAL123": {
+			RadarTrack: av.RadarTrack{ADSBCallsign: "AAL123"},
+			FlightPlan: &sim.FlightPlan{ACID: "AAL123", CID: "045"},
+		},
+		"UAL456": {
+			RadarTrack: av.RadarTrack{ADSBCallsign: "UAL456"},
+			FlightPlan: &sim.FlightPlan{ACID: "UAL456", CID: "456"},
+		},
+	}
+
+	var got string
+	showRoute := func(ep *Scope, ctx *scope.Context, minutes int, trk *sim.Track) error {
+		got = fmt.Sprintf("%s for %d minutes", trk.ADSBCallsign, minutes)
+		return nil
+	}
+	cmds := []userCommand{
+		makeUserCommand("QU [MINUTES] [TRACK]", showRoute),
+		makeUserCommand("QU [TRACK] [MINUTES]", showRoute),
+		makeUserCommand("QU [FIXES_AND_TRACK]", func(ep *Scope, ctx *scope.Context, ft fixesAndTrack) error {
+			got = fmt.Sprintf("%s via %v", ft.trk.ADSBCallsign, ft.fixes)
+			return nil
+		}),
+	}
+	for _, tc := range []struct{ text, want string }{
+		{"QU " + locationSymbol + " 045", "AAL123 via [4000N/07300W]"},
+		{"QU " + locationSymbol + " 45", "UAL456 for 45 minutes"},
+	} {
+		got = ""
+		input := &CommandInput{text: tc.text, mousePositions: []math.Point2LL{{-73, 40}},
+			trackCallsigns: []av.ADSBCallsign{"UAL456"}}
+		if _, err, _ := (&Scope{}).dispatchCommand(ctx, cmds, input); err != nil || got != tc.want {
+			t.Errorf("%q: got %q, error %v; want %q", tc.text, got, err, tc.want)
 		}
 	}
 }

@@ -287,6 +287,109 @@ func TestFlightPlanDirectRejectShowsRoute(t *testing.T) {
 	}
 }
 
+// A QU reroute's last point given by its location, as a trackball pick is,
+// ties into ERAM's route at the end of the leg ahead it is near, and is
+// rejected if it isn't near one. The pilot is cleared direct to the amended
+// route's first point.
+func TestFlightPlanDirectPick(t *testing.T) {
+	// The aircraft on the route's line at latitude lat, with THREE next on
+	// ERAM's route: on the leg from TWO, or, after QU THREE if qu is set, on
+	// one from the aircraft.
+	atLatitude := func(lat float32, qu bool) func(ac *Aircraft) {
+		return func(ac *Aircraft) {
+			ac.Nav.FlightState.Position = math.Point2LL{-73.5, lat}
+			if qu {
+				ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints[2:])
+			} else {
+				ac.ERAMRoute.Next = 2
+			}
+		}
+	}
+	// As atLatitude(3953N), with the route turning at THREE: FOUR is 20nm
+	// from it on 080
+	turnAtThree := func(ac *Aircraft) {
+		ac.Nav.Waypoints[3].Location = math.Offset2LL(ac.Nav.Waypoints[2].Location, 80, 20)
+		ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
+		atLatitude(39+53./60, false)(ac)
+	}
+	// A point of the scenario's own, 6nm before THREE
+	internalPoint := func(ac *Aircraft) {
+		wp := av.Waypoint{Fix: "_HO", Location: math.Point2LL{-73.5, 39 + 56./60}}
+		ac.Nav.Waypoints = slices.Insert(ac.Nav.Waypoints, 2, wp)
+		ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
+	}
+	for _, tc := range []struct {
+		fixes []string
+		setup func(ac *Aircraft)
+		want  []string // nil if rejected
+	}{
+		// 1.5nm east of the leg from TWO to THREE
+		{fixes: []string{"4000N/07328W"}, want: []string{"4000N/07328W", "THREE", "FOUR"}},
+		{fixes: []string{"ALPHA", "4000N/07328W"}, want: []string{"ALPHA", "4000N/07328W", "THREE", "FOUR"}},
+		// 3nm and 7.7nm east of it
+		{fixes: []string{"4000N/07326W"}},
+		{fixes: []string{"4000N/07320W"}},
+		// At THREE and about a mile from it
+		{fixes: []string{"3950N/07330W"}, want: []string{"THREE", "FOUR"}},
+		{fixes: []string{"3951N/07331W"}, want: []string{"THREE", "FOUR"}},
+		// A fix 1.5nm east of the leg, which isn't on the route
+		{fixes: []string{"BRAVO"}},
+		// 1.5nm east of the leg, 2nm behind the aircraft and 4nm ahead of it
+		{fixes: []string{"4002N/07328W"}, setup: atLatitude(40, false)},
+		{fixes: []string{"3956N/07328W"}, setup: atLatitude(40, false), want: []string{"3956N/07328W", "THREE", "FOUR"}},
+		{fixes: []string{"4002N/07328W"}, setup: atLatitude(40, true)},
+		{fixes: []string{"3956N/07328W"}, setup: atLatitude(40, true), want: []string{"3956N/07328W", "THREE", "FOUR"}},
+		// 1nm behind the aircraft 3nm before THREE, and 4nm from THREE
+		{fixes: []string{"3954N/07329W"}, setup: atLatitude(39+53./60, false)},
+		{fixes: []string{"3954N/07329W"}, setup: atLatitude(39+53./60, true)},
+		// 7nm ahead of the aircraft 3nm past THREE on a heading, 1.5nm east of
+		// THREE-FOUR
+		{fixes: []string{"3940N/07328W"}, setup: atLatitude(39+47./60, true), want: []string{"3940N/07328W", "FOUR"}},
+		// 15nm east of the aircraft and 1nm north of it, 1.3nm north of
+		// THREE-FOUR
+		{fixes: []string{"3954N/07310W"}, setup: turnAtThree, want: []string{"3954N/07310W", "FOUR"}},
+		// 1.3nm from the scenario's point and 0.8nm east of the leg after it
+		{fixes: []string{"3955N/07329W"}, setup: internalPoint, want: []string{"3955N/07329W", "THREE", "FOUR"}},
+	} {
+		s, ac := makeFlightPlanDirectSim()
+		s.State.Fixes["BRAVO"] = math.Point2LL{-73.4674, 40}
+		// ONE, then 20nm on to each of TWO, THREE and FOUR
+		o := flightPlanDirectOrigin
+		ac.Nav.Waypoints = ac.Nav.Waypoints[:4]
+		for i := range ac.Nav.Waypoints {
+			ac.Nav.Waypoints[i].Location = math.Point2LL{o[0], o[1] - float32(i)/3}
+		}
+		ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
+		if tc.setup != nil {
+			tc.setup(ac)
+		}
+
+		_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", tc.fixes, true)
+		if tc.want == nil {
+			if err != av.ErrNoMatchingFix {
+				t.Errorf("QU %v: error %v, want %v", tc.fixes, err, av.ErrNoMatchingFix)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("QU %v: %v", tc.fixes, err)
+			continue
+		}
+		if got := eramRouteFixes(ac); !slices.Equal(got, tc.want) {
+			t.Errorf("QU %v: ERAM's route is %v, want %v", tc.fixes, got, tc.want)
+		}
+		if got := routeFixes(ac); !slices.Equal(got, tc.want) {
+			t.Errorf("QU %v: the pilot's route is %v, want %v", tc.fixes, got, tc.want)
+		}
+		if !strings.Contains(strings.ToLower(readback), "direct "+strings.ToLower(tc.want[0])) {
+			t.Errorf("QU %v: the pilot read back %q, want direct %s", tc.fixes, readback, tc.want[0])
+		}
+		if want := strings.Join(tc.want, " "); !strings.HasSuffix(ac.FlightPlan.Route, want) {
+			t.Errorf("QU %v: the flight plan's route is %q, want it to end %q", tc.fixes, ac.FlightPlan.Route, want)
+		}
+	}
+}
+
 // QU ties into ERAM's route, not the pilot's: after a direct to FOUR by voice,
 // QU ALPHA THREE still ties in at THREE, and a pilot cleared on it rejoins
 // ERAM's route. A fix the aircraft has passed, or one not on the route,

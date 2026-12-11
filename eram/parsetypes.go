@@ -570,8 +570,8 @@ func (h *fixParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInput, te
 func (h *fixParser) GoType() reflect.Type { return reflect.TypeFor[string]() }
 func (h *fixParser) AcceptsClick() bool   { return false }
 
-// fixesAndTrackParser parses one or more fixes or locations followed by a
-// track, which may be clicked or given by its FLID.
+// fixesAndTrackParser parses one or more fixes, locations or trackball picks
+// followed by a track, which may be clicked or given by its FLID.
 type fixesAndTrackParser struct{}
 
 func (h *fixesAndTrackParser) Identifier() string { return "FIXES_AND_TRACK" }
@@ -590,6 +590,23 @@ func (h *fixesAndTrackParser) Parse(ep *Scope, ctx *scope.Context, input *Comman
 	var fixesAndTrack fixesAndTrack
 	for i := range len(f) - 1 {
 		fix := f[i]
+
+		if fix == locationSymbol {
+			// A pick, even one on a track, is a point of the route.
+			idx := len(input.mousePositions) - strings.Count(strings.Join(f[i:], " "), locationSymbol)
+			if idx < 0 || idx >= len(input.mousePositions) {
+				return nil, text, false, nil
+			}
+			p := input.mousePositions[idx]
+			// A picked last point stays a location, which merges into the
+			// route if it is near it; a fix would have to be on it.
+			if i == len(f)-2 {
+				fixesAndTrack.fixes = append(fixesAndTrack.fixes, latLongDM(p))
+			} else {
+				fixesAndTrack.fixes = append(fixesAndTrack.fixes, routePickFix(ctx, p))
+			}
+			continue
+		}
 
 		// Rudimentary validation only here; the server checks the fixes. A
 		// number is QU's count of minutes, not a fix, and anything that
@@ -859,14 +876,15 @@ func (h *locSymParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInput,
 func (h *locSymParser) GoType() reflect.Type { return reflect.TypeFor[math.Point2LL]() }
 func (h *locSymParser) AcceptsClick() bool   { return true } // Uses click position from input
 
-// minutesParse parses minutes for QU
+// minutesParser parses QU's count of minutes. A field that is a track's FLID,
+// like CID 045, is that track instead, as after a pick in a reroute.
 type minutesParser struct{}
 
 func (h *minutesParser) Identifier() string { return "MINUTES" }
 
 func (h *minutesParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInput, text string) (any, string, bool, error) {
 	field, remaining := util.CutAtSpace(text)
-	if field == "" {
+	if field == "" || trackFromFLID(ctx, field) != nil {
 		return nil, text, false, nil
 	}
 
