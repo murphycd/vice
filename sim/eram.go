@@ -218,7 +218,7 @@ const routeLineFadeHours = 3. / 60
 func (s *Sim) routeLineGroundSpeed(ac *Aircraft) func(pos math.Point2LL, course math.TrueHeading, elapsedHours float32) float32 {
 	radarGS := max(ac.Nav.FlightState.GS, 1)
 	filedGS := s.filedGroundSpeed(ac)
-	if ac.ERAMRoute.Free {
+	if ac.freeTrack() {
 		return func(pos math.Point2LL, course math.TrueHeading, _ float32) float32 { return filedGS(pos, course) }
 	}
 	return func(pos math.Point2LL, course math.TrueHeading, elapsedHours float32) float32 {

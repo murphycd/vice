@@ -230,6 +230,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			ATPAVolume:                ac.ATPAVolume(),
 			IsTentative:               s.State.SimTime.Sub(ac.FirstSeen) < 5*time.Second,
 			RequestedFlightFollowing:  ac.RequestedFlightFollowing,
+			FreeTrack:                 ac.freeTrack(),
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 		}
@@ -558,6 +559,7 @@ type Track struct {
 	CWTCategory               string // True CWT from aircraft performance DB, not from NAS flight plan
 	RequestedFlightFollowing  bool   // VFR aircraft that has requested flight following
 	VirtuallyControlled       bool   // tracked by a virtual controller rather than a human one
+	FreeTrack                 bool   // ERAM tracks it free (no route, or off it) rather than flight plan aided (FLAT)
 }
 
 func (t *Track) IsAssociated() bool {

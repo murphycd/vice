@@ -6,6 +6,7 @@ package sim
 
 import (
 	"slices"
+	"strings"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/math"
@@ -35,6 +36,12 @@ type ERAMRoute struct {
 	// leg from there, even behind Pos: after vectors, or on the leg into a fix
 	// it holds at.
 	Rejoin int
+}
+
+// freeTrack reports whether ERAM tracks the aircraft free rather than FLAT: its
+// flight plan has no route to track it along, or it is off the route.
+func (ac *Aircraft) freeTrack() bool {
+	return ac.ERAMRoute.Free || (ac.FlightPlan != nil && strings.TrimSpace(ac.FlightPlan.Route) == "")
 }
 
 // routeLineFlatNM is how close to its route a target counts as FLAT (Vice has no

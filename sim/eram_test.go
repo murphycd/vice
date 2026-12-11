@@ -23,8 +23,8 @@ import (
 // North America.
 var flightPlanDirectOrigin = math.Point2LL{-73.5, 40.5}
 
-// makeFlightPlanDirectSim returns a sim with one associated aircraft on its
-// own navigation along ONE TWO THREE FOUR to KJFK, which is also ERAM's route,
+// makeFlightPlanDirectSim returns a sim with one associated aircraft filed and
+// on its own navigation along ONE TWO THREE FOUR to KJFK, which is also ERAM's route,
 // 5nm north of ONE and on the frequency of the controller at E2ETCW, with its
 // check-in still pending. ALPHA is a scenario fix off the route.
 func makeFlightPlanDirectSim() (*Sim, *Aircraft) {
@@ -39,8 +39,8 @@ func makeFlightPlanDirectSim() (*Sim, *Aircraft) {
 	for i, fix := range []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"} {
 		ac.Nav.Waypoints = append(ac.Nav.Waypoints, av.Waypoint{Fix: fix, Location: math.Point2LL{o[0], o[1] - float32(i)/60}})
 	}
-	ac.AssociateFlightPlan(&FlightPlan{ACID: "AAL123", ArrivalAirport: "KJFK", TrackingController: "125.0",
-		OwningTCW: E2ETCW()})
+	ac.AssociateFlightPlan(&FlightPlan{ACID: "AAL123", ArrivalAirport: "KJFK", Route: "ONE TWO THREE FOUR",
+		TrackingController: "125.0", OwningTCW: E2ETCW()})
 	ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints, ac.Nav.FlightState.Position)
 	s.Aircraft[ac.ADSBCallsign] = ac
 
