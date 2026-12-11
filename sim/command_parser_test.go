@@ -376,6 +376,8 @@ func TestParseControlCommandInvalid(t *testing.T) {
 		"AROSLY/TO/X", "AROSLY/FCX", "A/TO",
 		"D20/PDX", "D20/PD0", "D20/PD-40", "C170/PD+80",
 		"DVS/LX", "DVS/R", "DVS/R22L/LS", "DVS/A100/A120", "DVS/X",
+		"DROSLY..", "D..ROSLY", "DROSLY..A", "DROSLY..CAMRN/D", "DROSLY...CAMRN", "LDROSLY..",
+		"H120/DROSLY..CAMRN", "L120/RDROSLY..CAMRN", "LV50/DROSLY..CAMRN", "RC50/DROSLY..CAMRN",
 	} {
 		if _, err := s.runOneControlCommand(E2ETCW(), callsign, command, 0); err != ErrInvalidCommandSyntax {
 			t.Errorf("%q: got error %v, want %v", command, err, ErrInvalidCommandSyntax)

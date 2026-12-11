@@ -642,3 +642,25 @@ func TestMergedIntentKeepsItsPlace(t *testing.T) {
 		}
 	}
 }
+
+// The readback of "direct X, direct Y, rest of route unchanged", with a turn
+// and out of a hold.
+func TestDirectFixesReadback(t *testing.T) {
+	for _, tc := range []struct {
+		intent NavigationIntent
+		want   string
+	}{
+		{NavigationIntent{Type: NavDirectFixes, Fix: "ALPHA", ThenFixes: "FOUR"},
+			"direct alpha, direct four, rest of route unchanged"},
+		{NavigationIntent{Type: NavDirectFixes, Fix: "ALPHA", ThenFixes: "TWO FOUR", Turn: av.TurnLeft},
+			"left direct alpha, direct two, direct four, rest of route unchanged"},
+		{NavigationIntent{Type: NavDirectFixFromHold, Fix: "ONE", SecondFix: "ALPHA", ThenFixes: "FOUR"},
+			"depart one direct alpha, direct four, rest of route unchanged"},
+	} {
+		for seed := range uint64(4) {
+			if got := renderIntentsForTest(t, []CommandIntent{tc.intent}, seed); !strings.HasSuffix(got, tc.want) {
+				t.Errorf("seed %d: readback %q, want it to end %q", seed, got, tc.want)
+			}
+		}
+	}
+}
