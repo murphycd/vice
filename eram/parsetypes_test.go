@@ -5,7 +5,9 @@
 package eram
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	av "github.com/mmp/vice/aviation"
@@ -14,6 +16,7 @@ import (
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/scope"
 	"github.com/mmp/vice/sim"
+	"github.com/mmp/vice/util"
 )
 
 // TestFixesAndTrackParser checks what QU amends a route with: fixes or
@@ -60,6 +63,54 @@ func TestFixesAndTrackParser(t *testing.T) {
 		ft := v.(fixesAndTrack)
 		if !slices.Equal(ft.fixes, tc.fixes) || ft.trk == nil || ft.trk.ADSBCallsign != "AAL123" {
 			t.Errorf("%q: got fixes %v for %v, want %v for AAL123", tc.text, ft.fixes, ft.trk, tc.fixes)
+		}
+	}
+}
+
+// QU displays the routes of up to 15 flights, given by typed FLIDs separated
+// by slashes (Table B-1).
+func TestQUFLIDsParser(t *testing.T) {
+	ctx := &scope.Context{Client: &client.ControlClient{}}
+	ctx.Client.State.Tracks = map[av.ADSBCallsign]*sim.Track{}
+	var many []string
+	for i := range 16 {
+		cs := av.ADSBCallsign(fmt.Sprintf("AAL%d", 100+i))
+		ctx.Client.State.Tracks[cs] = &sim.Track{
+			RadarTrack: av.RadarTrack{ADSBCallsign: cs},
+			FlightPlan: &sim.FlightPlan{ACID: sim.ACID(cs), CID: fmt.Sprint(100 + i)},
+		}
+		many = append(many, fmt.Sprint(100+i))
+	}
+
+	var p quFLIDsParser
+	for _, tc := range []struct {
+		text string
+		want []av.ADSBCallsign // nil if not matched
+		err  error
+	}{
+		{"100/AAL101", []av.ADSBCallsign{"AAL100", "AAL101"}, nil},
+		{"/100/101", []av.ADSBCallsign{"AAL100", "AAL101"}, nil},
+		{strings.Join(many[:15], "/"), util.MapSlice(many[:15], func(cid string) av.ADSBCallsign {
+			return av.ADSBCallsign("AAL" + cid)
+		}), nil},
+		{strings.Join(many, "/"), nil, ErrCommandFormat},
+		{"100/999", nil, ErrIllegalACID},
+		{"100", nil, nil},
+		{"/100", nil, nil},
+		{"100//101", nil, nil},
+		{"100/" + locationSymbol, nil, nil},
+	} {
+		v, _, ok, err := p.Parse(nil, ctx, &CommandInput{}, tc.text)
+		if err != tc.err || ok != (tc.want != nil || tc.err != nil) {
+			t.Errorf("%q: matched %v, error %v; want %v, %v", tc.text, ok, err, tc.want != nil, tc.err)
+			continue
+		}
+		if tc.want == nil {
+			continue
+		}
+		got := util.MapSlice(v.([]*sim.Track), func(trk *sim.Track) av.ADSBCallsign { return trk.ADSBCallsign })
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %v, want %v", tc.text, got, tc.want)
 		}
 	}
 }

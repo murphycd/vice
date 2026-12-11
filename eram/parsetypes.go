@@ -46,6 +46,7 @@ var typeParsers = []typeParser{
 	// Track/Flight identification
 	&trackParser{},
 	&trackListParser{},
+	&quFLIDsParser{},
 
 	// QS HSF (heading / speed-mach / free-text)
 	&hsfTextParser{},
@@ -313,6 +314,39 @@ func parseFLIDList[T any](ctx *scope.Context, input *CommandInput, text string,
 	}
 	return flights, "", true, nil
 }
+
+// quFLIDsParser matches the flights of a QU route display for several
+// flights: 2 to 15 FLIDs separated by '/', as in QU 312/767. Unlike other
+// commands for several flights, QU takes them typed, not clicked.
+type quFLIDsParser struct{}
+
+const maxQUFLIDs = 15
+
+func (h *quFLIDsParser) Identifier() string { return "QU_FLIDS" }
+
+func (h *quFLIDsParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInput, text string) (any, string, bool, error) {
+	field, remaining := util.CutAtSpace(text)
+	ids := strings.Split(strings.TrimPrefix(field, "/"), "/")
+	if len(ids) < 2 || slices.Contains(ids, "") || strings.Contains(field, locationSymbol) {
+		return nil, text, false, nil
+	}
+	if len(ids) > maxQUFLIDs {
+		return nil, text, true, ErrCommandFormat
+	}
+
+	var trks []*sim.Track
+	for _, id := range ids {
+		trk := trackFromFLID(ctx, id)
+		if trk == nil {
+			return nil, text, true, ErrIllegalACID
+		}
+		trks = append(trks, trk)
+	}
+	return trks, remaining, true, nil
+}
+
+func (h *quFLIDsParser) GoType() reflect.Type { return reflect.TypeFor[[]*sim.Track]() }
+func (h *quFLIDsParser) AcceptsClick() bool   { return false }
 
 // equipmentSuffixParser matches the single-letter equipment suffix of field
 // 03, as in QB A UAL545.
