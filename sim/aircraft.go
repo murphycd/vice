@@ -695,6 +695,64 @@ func (ac *Aircraft) DirectFixes(fixes []string, turn av.TurnDirection, simTime T
 	return ac.Nav.DirectFixes(fixes, turn, simTime.NavTime(), delayReduction)
 }
 
+// DirectSTAR handles "cleared to (destination) airport via direct fix, star
+// arrival": the aircraft goes direct to fix, which must be on star, a STAR
+// into its destination, and flies star from there. It is then the
+// aircraft's STAR.
+func (ac *Aircraft) DirectSTAR(fix, star string, simTime Time, delayReduction time.Duration) speech.CommandIntent {
+	fix, star = strings.ToUpper(fix), strings.ToUpper(star)
+	route, runwayWaypoints, unable := ac.starRouteFrom(fix, star)
+	if unable != nil {
+		return unable
+	}
+	intent := ac.Nav.DirectSTAR(star, route, runwayWaypoints, simTime.NavTime(), delayReduction)
+	if _, refused := intent.(speech.Refusal); !refused {
+		ac.STAR, ac.STARRunwayWaypoints = star, runwayWaypoints
+	}
+	return intent
+}
+
+// starRouteFrom returns star's route from fix and its runway transitions,
+// for the aircraft's destination, or the pilot's answer if there's no such
+// route.
+func (ac *Aircraft) starRouteFrom(fix, star string) (av.WaypointArray, map[string]av.WaypointArray, speech.CommandIntent) {
+	ap := db.DB.Airports[ac.ArrivalAirport]
+	proc, ok := ap.STARs[star]
+	if !ok {
+		if c := star[len(star)-1]; c < '0' || c > '9' {
+			// Not one to say by its name, which would end in "zero"
+			return nil, nil, speech.MakeUnableIntent("unable. We don't have that arrival")
+		}
+		return nil, nil, speech.MakeUnableIntent("unable. We don't have the {star} arrival", star)
+	}
+	route := proc.RouteFrom(fix)
+	if len(route) == 0 {
+		return nil, nil, speech.MakeUnableIntent("unable. {fix} isn't on the {star} arrival", fix, star)
+	}
+
+	// The STAR's waypoints are as the CIFP has them, without locations.
+	var e util.ErrorLogger
+	locate := func(wps av.WaypointArray) av.WaypointArray {
+		wps = wps.InitializeLocations(db.Lookups{}, ac.Nav.FlightState.NmPerLongitude,
+			ac.Nav.FlightState.MagneticVariation, false, &e)
+		for i := range wps {
+			wps[i].SetOnSTAR(true)
+		}
+		return wps
+	}
+	route = locate(route)
+	runwayWaypoints := make(map[string]av.WaypointArray)
+	for _, rwy := range ap.Runways {
+		if wps, ok := proc.RunwayTransition(rwy.Id); ok {
+			runwayWaypoints[rwy.Id] = locate(wps)
+		}
+	}
+	if e.HaveErrors() {
+		return nil, nil, speech.MakeUnableIntent("unable. We can't find the {star} arrival", star)
+	}
+	return route, runwayWaypoints, nil
+}
+
 // AssignLateralAtAltitude gives the aircraft a heading, turn, or direct-to
 // to start when it leaves alt, if leaving is set, or else when it reaches
 // alt.

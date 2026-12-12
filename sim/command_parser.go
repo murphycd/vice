@@ -555,6 +555,12 @@ func parseOclockMiles(s string) (oclock, miles int, err error) {
 	return oclock, miles, nil
 }
 
+// isDirectSTAR reports whether command is a reroute onto a STAR, D<fix>.<STAR>,
+// with "." for a procedure as in a filed route.
+func isDirectSTAR(command string) bool {
+	return strings.HasPrefix(command, "D") && strings.Count(command, ".") == 1
+}
+
 // isAltitudeAssignment reports whether command is A###, C###, or D###, which
 // all assign an altitude.
 func isAltitudeAssignment(command string) bool {
@@ -784,6 +790,12 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 				return nil, err
 			}
 			return s.DirectFixes(tcw, callsign, fixes, av.TurnClosest, delayReduction)
+		} else if fix, star, ok := strings.Cut(command[1:], "."); ok {
+			// Direct to a fix and then a STAR, as a filed route has them.
+			if len(fix) < 2 || len(star) < 2 || strings.ContainsAny(fix+star, "/.") {
+				return nil, ErrInvalidCommandSyntax
+			}
+			return s.DirectSTAR(tcw, callsign, fix, star, delayReduction)
 		} else if components := strings.Split(command, "/"); len(components) > 1 && len(components[1]) > 1 {
 			fix := components[0][1:]
 
@@ -951,6 +963,10 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 				}
 				return s.DirectFixes(tcw, callsign, fixes, av.TurnLeft, delayReduction)
 			}
+			if strings.Contains(command, ".") {
+				// A reroute onto a STAR doesn't force a turn.
+				return nil, ErrInvalidCommandSyntax
+			}
 			return s.DirectFix(tcw, callsign, command[2:], av.TurnLeft, delayReduction)
 		} else if l := len(command); l > 2 && command[l-1] == 'D' {
 			deg, err := parseNumber(command[1 : l-1])
@@ -1036,6 +1052,10 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 					return nil, err
 				}
 				return s.DirectFixes(tcw, callsign, fixes, av.TurnRight, delayReduction)
+			}
+			if strings.Contains(command, ".") {
+				// A reroute onto a STAR doesn't force a turn.
+				return nil, ErrInvalidCommandSyntax
 			}
 			return s.DirectFix(tcw, callsign, command[2:], av.TurnRight, delayReduction)
 		} else if l := len(command); l > 2 && command[l-1] == 'D' {

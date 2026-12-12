@@ -222,6 +222,10 @@ type lastSTTCommand struct {
 	ReportedATIS       string
 	ConditionalContact *ConditionalContact
 	WentAround         bool
+	// STAR and STARRunwayWaypoints are the aircraft's STAR, which a reroute
+	// in the transmission may change.
+	STAR                string
+	STARRunwayWaypoints map[string]av.WaypointArray
 	// LeavingFrequency is the pilot's pending departure from the frequency
 	// after "radar service terminated", if any.
 	LeavingFrequency *FutureFrequencyChange

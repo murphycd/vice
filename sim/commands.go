@@ -259,6 +259,17 @@ func (s *Sim) DirectFixes(tcw TCW, callsign av.ADSBCallsign, fixes []string, tur
 		})
 }
 
+// DirectSTAR handles "cleared to (destination) airport via direct fix, star
+// arrival": a new route to the destination, direct to fix and then star from
+// there.
+func (s *Sim) DirectSTAR(tcw TCW, callsign av.ADSBCallsign, fix, star string,
+	delayReduction time.Duration) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			return ac.DirectSTAR(fix, star, s.State.SimTime, delayReduction)
+		})
+}
+
 // unableOffRouteDirect returns the pilot's answer to a direct to fix it
 // won't take, or nil. An IFR pilot in a center's airspace takes a direct
 // only to a fix it expects one to: one on its route or approach, its

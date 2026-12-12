@@ -351,6 +351,52 @@ func (nav *Nav) DirectFixes(fixes []string, turn av.TurnDirection, simTime Time,
 	return intent
 }
 
+// DirectSTAR handles "cleared to (destination) airport via direct (fix),
+// (STAR) arrival" (7110.65 4-2-1, 4-2-5a.4): the aircraft goes direct to the
+// first fix of route, the STAR from there, and flies the STAR. Of the STAR's
+// runwayWaypoints, the transition to the runway of an approach the pilot
+// expects is joined. A pilot descending via the old arrival is left without
+// an altitude, as when vectored off it: they hold the altitude they're at
+// when they turn and ask for one. A pilot cleared for an approach is unable.
+func (nav *Nav) DirectSTAR(star string, route av.WaypointArray, runwayWaypoints map[string]av.WaypointArray,
+	simTime Time, delayReduction time.Duration) speech.CommandIntent {
+	defer nav.record("DirectSTAR", star, route, runwayWaypoints, simTime, delayReduction)()
+	if nav.Approach.EffectivelyCleared() {
+		return speech.MakeUnableIntent("unable. We're cleared for the approach")
+	}
+
+	wps := append(route.Clone(), nav.FlightState.ArrivalAirport)
+	if hold := nav.Heading.Hold; hold != nil && len(nav.Waypoints) > 0 && nav.Waypoints[0].Fix == hold.Hold.Fix {
+		// The new route after the holding fix, which the aircraft leaves
+		// direct to the route's first fix
+		nav.Waypoints = slices.Concat(nav.Waypoints[:1], wps)
+	}
+	askAltitude := nav.flyingRouteAltitudes()
+	inHold := nav.Heading.Hold != nil
+	nav.flyDirect(wps, waypointSourceRoute, av.TurnClosest, false, simTime, delayReduction)
+	if !inHold {
+		nav.DeferredNavHeading.Reroute = true
+	}
+	if ap := nav.Approach.Assigned; ap != nil && len(runwayWaypoints[ap.Runway]) > 0 {
+		nav.joinRunwayTransition(runwayWaypoints[ap.Runway])
+	}
+	if askAltitude {
+		nav.Requests.Altitude = true
+		nav.Altitude.Cleared = nil
+		if dh := nav.DeferredNavHeading; dh != nil {
+			dh.SnapshotAltitudeOnEffect = true
+		} else {
+			nav.Altitude.Cleared = &ClearedAltitude{Altitude: nav.FlightState.Altitude, IsFloor: true}
+		}
+	}
+	return speech.NavigationIntent{
+		Type:      speech.NavDirectSTAR,
+		Fix:       route[0].Fix,
+		Procedure: star,
+		Airport:   av.ICAOAirportCode(nav.FlightState.ArrivalAirport.Fix),
+	}
+}
+
 // flyDirect sends the aircraft direct to the first of wps, along which it
 // then flies, and returns the pilot's readback. source says where wps came
 // from.
