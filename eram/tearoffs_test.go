@@ -6,7 +6,9 @@ package eram
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
@@ -327,8 +329,8 @@ func TestEntryTearOffNotOnToolbar(t *testing.T) {
 	}
 }
 
-// A low altimeter setting is underlined under its three digits as the view
-// draws the row, which collapses the row's runs of spaces.
+// A low altimeter setting and a stale time are underlined under their
+// digits as the view draws the row, which collapses the row's runs of spaces.
 func TestAltimUnderlineSpan(t *testing.T) {
 	ep := makeRowTestScope()
 	font := ep.ERAMFont(ep.currentPrefs().AltimSet.Font)
@@ -338,11 +340,45 @@ func TestAltimUnderlineSpan(t *testing.T) {
 		if len(shown) != 1 {
 			t.Fatalf("%q wrapped to %q", line, shown)
 		}
-		alt := line[11:14]
-		x0, x1 := altimUnderlineSpan(font, line, alt)
-		if want := width(shown[0][:len(shown[0])-len(alt)]); x0 != want || x1-x0 != width(alt) {
-			t.Errorf("%q: underline from %v to %v; want from %v, %v wide, under %q in %q",
-				line, x0, x1, want, width(alt), alt, shown[0])
+		for _, f := range []struct {
+			n    int
+			text string
+		}{{1, line[6:10]}, {2, line[11:14]}} {
+			x0, x1 := altimFieldSpan(font, line, f.n)
+			start := strings.Index(shown[0], " "+f.text) + 1
+			if want := width(shown[0][:start]); x0 != want || x1-x0 != width(f.text) {
+				t.Errorf("%q: underline from %v to %v; want from %v, %v wide, under %q in %q",
+					line, x0, x1, want, width(f.text), f.text, shown[0])
+			}
+		}
+	}
+}
+
+// A report's time is underlined once it is stale, past 65 minutes, and its
+// setting shows -M- once it is too old to use, past 120 minutes.
+func TestAltimEntryAge(t *testing.T) {
+	obs := time.Date(2026, 9, 1, 17, 56, 0, 0, time.UTC)
+	low := wx.METAR{Time: obs, Altimeter: 1012.9}  // A2991
+	high := wx.METAR{Time: obs, Altimeter: 1020.1} // A3012
+	for _, tc := range []struct {
+		metar      wx.METAR
+		age        time.Duration
+		alt        string
+		underlined []int
+	}{
+		{low, 10 * time.Minute, "991", []int{2}},
+		{high, 10 * time.Minute, "012", nil},
+		{high, 65 * time.Minute, "012", nil},
+		{high, 66 * time.Minute, "012", []int{1}},
+		{low, 90 * time.Minute, "991", []int{1, 2}},
+		{low, 120 * time.Minute, "991", []int{1, 2}},
+		{low, 121 * time.Minute, "-M-", []int{1}},
+		{high, 15 * time.Hour, "-M-", []int{1}},
+	} {
+		ts, alt, u := altimEntry(tc.metar, obs.Add(tc.age))
+		if ts != "1756" || alt != tc.alt || !slices.Equal(u, tc.underlined) {
+			t.Errorf("%v old: got %q %q underlined %v; want 1756 %q underlined %v",
+				tc.age, ts, alt, u, tc.alt, tc.underlined)
 		}
 	}
 }
