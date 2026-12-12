@@ -233,8 +233,9 @@ type lastSTTCommand struct {
 	// were when the snapshot was taken; undoing it rolls back all that follow.
 	Transmissions int
 	// ERAMRoute and FlightPlanRoute are ERAM's route and the flight plan's
-	// route from before a direct in the transmission amended them, if one
-	// did, and AmendedFlightPlanRoute the flight plan's route after.
+	// route from before a direct or reroute in the transmission first
+	// amended them, if one did, and AmendedFlightPlanRoute the flight plan's
+	// route after the last.
 	ERAMRoute              *ERAMRoute
 	FlightPlanRoute        string
 	AmendedFlightPlanRoute string

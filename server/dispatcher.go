@@ -566,7 +566,7 @@ type AircraftCommandsArgs struct {
 	STTDuration     time.Duration // Time from PTT release until the transcript was decoded (zero for keyboard input)
 	AudioDuration   time.Duration // Duration of the recorded audio (zero for keyboard input)
 	STTTranscript   string        // The speech recognizer's transcript (empty for keyboard input)
-	AmendERAMRoute  bool          // A direct the pilot takes to a fix on ERAM's route amends it
+	AmendERAMRoute  bool          // A direct the pilot takes to a fix on ERAM's route, or a reroute it takes, amends the route
 }
 
 // If an RPC call returns an error, then the result argument is not returned(!?).
@@ -620,8 +620,14 @@ func (sd *dispatcher) RunAircraftCommands(cmds *AircraftCommandsArgs, result *Ai
 		execResult := c.sim.RunAircraftControlCommands(c.tcw, cmds.Callsign, cmds.Commands, cmds.AudioDuration,
 			cmds.STTDuration, cmds.STTTranscript)
 		result.RemainingInput = execResult.RemainingInput
-		if cmds.AmendERAMRoute && execResult.DirectFix != "" {
-			c.sim.ERAMRouteDirect(c.tcw, execResult.ReadbackCallsign, execResult.DirectFix)
+		if cmds.AmendERAMRoute {
+			// A direct after a reroute is along the new route.
+			if execResult.RerouteSTAR != "" {
+				c.sim.ERAMReroute(c.tcw, execResult.ReadbackCallsign, execResult.RerouteFix, execResult.RerouteSTAR)
+			}
+			if execResult.DirectFix != "" {
+				c.sim.ERAMRouteDirect(c.tcw, execResult.ReadbackCallsign, execResult.DirectFix)
+			}
 		}
 		if execResult.Error != nil {
 			result.ErrorMessage = execResult.Error.Error()
