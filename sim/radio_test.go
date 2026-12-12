@@ -783,3 +783,133 @@ func TestEmergencyReturnAfterClimb(t *testing.T) {
 		}
 	}
 }
+
+// checkInCalls has the pilot of callsign check in with the test TCW and runs
+// the sim for 90 seconds, taking each call the pilot makes, and returns when
+// they were made. after is called after each call with the number so far.
+func checkInCalls(t *testing.T, s *Sim, callsign av.ADSBCallsign, after func(calls int)) []Time {
+	t.Helper()
+	tcp := TCP(s.Aircraft[callsign].ControllerFrequency)
+	s.addPendingContact(PendingContact{ADSBCallsign: callsign, TCP: tcp, Type: PendingTransmissionArrival,
+		ReadyTime: s.State.SimTime})
+
+	var calls []Time
+	for range 90 {
+		s.State.SimTime = s.State.SimTime.Add(time.Second)
+		pt := s.NextPilotTransmission(E2ETCW())
+		if pt == nil {
+			continue
+		}
+		if !s.TakePilotTransmission(E2ETCW(), *pt) {
+			t.Fatal("expected the call to be taken")
+		}
+		calls = append(calls, s.State.SimTime)
+		after(len(calls))
+	}
+	return calls
+}
+
+// With RepeatUnansweredCalls set, a pilot whose check-in goes unanswered
+// makes it again 15 to 20 seconds later, at most twice, and stops once the
+// controller says anything to them, typed or by voice, even only "roger".
+func TestUnansweredCheckIn(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer string // what the controller says after the first call, if anything
+		calls  int    // how many times the pilot calls in all, unasked
+	}{
+		{"unanswered", "", 3},
+		{"roger by voice", "HEARD", 1},
+		{"typed roger", "ROGER", 1},
+		{"an instruction", "C120", 1},
+		{"asked to say again", "AGAIN", 1},
+		{"told to stand by", "STBY", 1},
+		// The pilot gives the check-in again at once, as their answer.
+		{"are you with me", "UP", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, callsign := newCommandTestSim(t)
+			s.State.LaunchConfig.RepeatUnansweredCalls = true
+
+			calls := checkInCalls(t, s, callsign, func(calls int) {
+				if calls > 1 || tc.answer == "" {
+					return
+				}
+				res := s.RunControlCommands(E2ETCW(), callsign, tc.answer, 0, 0, "", true)
+				if res.Error != nil {
+					t.Fatalf("%s: %v", tc.answer, res.Error)
+				}
+				if tc.answer == "UP" && strings.ToLower(res.ReadbackSpokenText) == "american one 23." {
+					t.Error("answered with only the callsign, want the check-in")
+				}
+			})
+			if len(calls) != tc.calls {
+				t.Errorf("pilot called %d times, want %d", len(calls), tc.calls)
+			}
+			for i := 1; i < len(calls); i++ {
+				if wait := calls[i].Sub(calls[i-1]); wait < unansweredCallWaitMin || wait > unansweredCallWaitMax+time.Second {
+					t.Errorf("called again %s after the last call", wait)
+				}
+			}
+		})
+	}
+}
+
+// Without RepeatUnansweredCalls, an unanswered check-in is made once and
+// nothing more is queued. A pilot already waiting to call again doesn't once
+// it is turned off.
+func TestUnansweredCheckInNotRepeated(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		on   bool // RepeatUnansweredCalls until the first call
+	}{
+		{"off", false},
+		{"turned off after the first call", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, callsign := newCommandTestSim(t)
+			s.State.LaunchConfig.RepeatUnansweredCalls = tc.on
+			tcp := TCP(s.Aircraft[callsign].ControllerFrequency)
+
+			calls := checkInCalls(t, s, callsign, func(calls int) {
+				if calls == 1 && !tc.on && len(s.PendingContacts[tcp]) > 0 {
+					t.Errorf("queued %+v after the check-in", s.PendingContacts[tcp])
+				}
+				s.State.LaunchConfig.RepeatUnansweredCalls = false
+			})
+			if len(calls) != 1 {
+				t.Errorf("pilot called %d times, want once", len(calls))
+			}
+		})
+	}
+}
+
+// The setting and a pilot's pending call again are saved with the sim.
+func TestUnansweredCheckInSaved(t *testing.T) {
+	s, callsign := newCommandTestSim(t)
+	s.State.LaunchConfig.RepeatUnansweredCalls = true
+	tcp := TCP(s.Aircraft[callsign].ControllerFrequency)
+	s.addPendingContact(PendingContact{ADSBCallsign: callsign, TCP: tcp, Type: PendingTransmissionArrival,
+		ReadyTime: s.State.SimTime})
+	s.State.SimTime = s.State.SimTime.Add(time.Second)
+	if pt := s.NextPilotTransmission(E2ETCW()); pt == nil || !s.TakePilotTransmission(E2ETCW(), *pt) {
+		t.Fatal("expected the check-in to be taken")
+	}
+
+	encoded, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var reloaded Sim
+	if err := json.Unmarshal(encoded, &reloaded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !reloaded.State.LaunchConfig.RepeatUnansweredCalls {
+		t.Error("RepeatUnansweredCalls was not saved")
+	}
+	saved := s.PendingContacts[tcp]
+	if pcs := reloaded.PendingContacts[tcp]; len(pcs) != 1 || pcs[0].Repeats != 1 ||
+		!pcs[0].QueuedTime.Equal(saved[0].QueuedTime) || !pcs[0].ReadyTime.Equal(saved[0].ReadyTime) {
+		t.Errorf("saved %+v, reloaded %+v", saved, pcs)
+	}
+}

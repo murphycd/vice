@@ -97,26 +97,38 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		return ControlCommandsResult{}
 	}
 
+	// A controller's transmission reaches a pilot on their frequency, and
+	// one that does answers any call the pilot made. Scripted commands
+	// aren't transmissions.
+	var heardOn ControlPosition
+	if ac, ok := s.Aircraft[callsign]; ok && recordHistory && s.TCWCanCommandAircraft(tcw, ac) {
+		heardOn = ac.ControllerFrequency
+	}
+	heard := func() {
+		if ac, ok := s.Aircraft[callsign]; ok && heardOn != "" {
+			ac.LastAddressedTime, ac.LastAddressedFrequency = s.State.SimTime, heardOn
+		}
+	}
+
 	// Handle special STT commands that need direct TTS synthesis
 	// These short-circuit normal command processing
 	if len(commands) == 1 {
+		var special func(TCW, av.ADSBCallsign) (av.ADSBCallsign, string, error)
 		switch commands[0] {
 		case "AGAIN":
-			cs, spokenText, err := s.SayAgain(tcw, callsign)
-			return ControlCommandsResult{
-				Error:              err,
-				ReadbackSpokenText: spokenText,
-				ReadbackCallsign:   cs,
-			}
+			special = s.SayAgain
 		case "NOTCLEARED":
-			cs, spokenText, err := s.SayNotCleared(tcw, callsign)
-			return ControlCommandsResult{
-				Error:              err,
-				ReadbackSpokenText: spokenText,
-				ReadbackCallsign:   cs,
-			}
+			special = s.SayNotCleared
 		case "UP":
-			cs, spokenText, err := s.AnswerRadioCheck(tcw, callsign)
+			special = s.AnswerRadioCheck
+		case "HEARD":
+			special = s.Heard
+		}
+		if special != nil {
+			cs, spokenText, err := special(tcw, callsign)
+			if err == nil {
+				heard()
+			}
 			return ControlCommandsResult{
 				Error:              err,
 				ReadbackSpokenText: spokenText,
@@ -198,6 +210,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 			Commands:   strings.Join(executed, " "),
 			Transcript: transcript,
 		})
+		heard()
 	}
 	if ac, ok := s.Aircraft[callsign]; ok && record != nil {
 		record.PostTransmission = deep.MustCopy(ac.Instructions)

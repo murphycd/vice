@@ -827,6 +827,14 @@ func (s *Sim) UnableAircraft(tcw TCW, callsign av.ADSBCallsign, delayReduction t
 	return err
 }
 
+// Heard has the pilot take a transmission that asks nothing of them, such
+// as "roger" or "radar contact": they say nothing back.
+func (s *Sim) Heard(tcw TCW, callsign av.ADSBCallsign) (av.ADSBCallsign, string, error) {
+	_, err := s.dispatchAircraftCommand(tcw, callsign, s.checkCanCommand,
+		func(TCW, *Aircraft) speech.CommandIntent { return nil })
+	return callsign, "", err
+}
+
 // SayAgain triggers a pilot saying "say again" in response to an unclear command.
 // Returns the spoken text for TTS synthesis and the callsign to use for voice selection.
 func (s *Sim) SayAgain(tcw TCW, callsign av.ADSBCallsign) (av.ADSBCallsign, string, error) {

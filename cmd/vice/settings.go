@@ -68,6 +68,11 @@ func uiDrawSettingsWindow(c *client.ControlClient, config *Config, activeRadarSc
 		c.SetLaunchConfig(c.State.LaunchConfig)
 	}
 
+	if imgui.Checkbox("Pilots call again if their check-in goes unanswered", &config.RepeatUnansweredCalls) {
+		c.State.LaunchConfig.RepeatUnansweredCalls = config.RepeatUnansweredCalls
+		c.SetLaunchConfig(c.State.LaunchConfig)
+	}
+
 	imgui.Separator()
 
 	if imgui.BeginComboV("UI Font Size", strconv.Itoa(config.UIFontSize), imgui.ComboFlagsHeightLarge) {

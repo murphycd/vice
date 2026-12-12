@@ -263,6 +263,7 @@ func captureRollbackState(s *Sim, callsign av.ADSBCallsign) rollbackState {
 	ac := deep.MustCopy(*s.Aircraft[callsign])
 	ac.ControlTransmissions = nil
 	ac.LastRadioTransmission, ac.LastInstructionTime, ac.LastInstructionFrequency = Time{}, Time{}, ""
+	ac.LastAddressedTime, ac.LastAddressedFrequency = Time{}, ""
 	ac.LastAddressingForm = AddressingFormFull
 	ac.Sightings = Sightings{}
 	ac.IdentStartTime, ac.IdentEndTime = Time{}, Time{}

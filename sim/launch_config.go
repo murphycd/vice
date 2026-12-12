@@ -80,6 +80,9 @@ type LaunchConfig struct {
 
 	GoAroundRate         float32
 	EnableTowerGoArounds bool
+	// RepeatUnansweredCalls has a pilot whose check-in goes unanswered call
+	// again; see maxUnansweredRepeats.
+	RepeatUnansweredCalls bool
 	// airport -> runway -> category -> rate
 	DepartureRates     map[av.ICAOAirportCode]map[av.RunwayID]map[string]float32
 	DepartureRateScale float32

@@ -67,6 +67,7 @@ type Config struct {
 	DisableTextToSpeech    bool
 	TTSPlaybackSpeed       float32
 	EnableTowerGoArounds   bool
+	RepeatUnansweredCalls  bool
 
 	// STTReporterID is a random ID that the voice transmissions that this
 	// configuration reports carry, so that reviewers can group them.
