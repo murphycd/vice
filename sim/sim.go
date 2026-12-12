@@ -227,6 +227,12 @@ type lastSTTCommand struct {
 	// Transmissions is how many of the aircraft's ControlTransmissions there
 	// were when the snapshot was taken; undoing it rolls back all that follow.
 	Transmissions int
+	// ERAMRoute and FlightPlanRoute are ERAM's route and the flight plan's
+	// route from before a direct in the transmission amended them, if one
+	// did, and AmendedFlightPlanRoute the flight plan's route after.
+	ERAMRoute              *ERAMRoute
+	FlightPlanRoute        string
+	AmendedFlightPlanRoute string
 }
 
 // NewSimConfiguration collects all of the information required to create a new Sim
