@@ -35,6 +35,10 @@ type Group struct {
 	Airspace           av.Airspace                `json:"airspace"`
 	InboundFlows       map[string]*av.InboundFlow `json:"inbound_flows"`
 	VFRReportingPoints []av.VFRReportingPoint     `json:"vfr_reporting_points"`
+	// RerouteFixes are fixes off the arrivals' routes that controllers send
+	// them direct to in a reroute onto another STAR. Speech recognition hears
+	// them only there.
+	RerouteFixes []string `json:"reroute_fixes"`
 
 	HistoricalScenario bool `json:"historical_scenario,omitempty"`
 

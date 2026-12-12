@@ -37,6 +37,7 @@ type Aircraft struct {
 	ArrivalAirport            string                       `json:",omitempty"` // Airport the aircraft flies to
 	SID                       string                       `json:",omitempty"`
 	STAR                      string                       `json:",omitempty"`
+	RerouteFixes              map[string]string            `json:",omitempty"` // spoken name -> fix ID, of the scenario's reroute fixes on the STARs into ArrivalAirport
 	Route                     []string                     `json:",omitempty"` // Ordered route waypoint fix names (full route, no truncation)
 	RouteWaypoints            []Waypoint                   `json:",omitempty"` // The fixes of Route that could be located, in order
 	ApproachWaypoints         [][]Waypoint                 `json:",omitempty"` // The named fixes of each transition of the assigned approach, in order
@@ -211,6 +212,10 @@ func (t *Transcriber) BuildAircraftContext(
 			sttAc.State = StateForPhase(ac.Phase, ac.ClearedForApproach)
 		}
 
+		if fixes := rerouteFixes(state.RerouteFixes, ac.ArrivalAirport); len(fixes) > 0 {
+			sttAc.RerouteFixes = spokenFixes(fixes)
+		}
+
 		// Arrivals, and flights to an airport of the scenario, can be given
 		// its approaches.
 		ap, landsHere := state.Airports[ac.ArrivalAirport]
@@ -327,6 +332,26 @@ func namedByControllers(fix string) bool {
 	return !ok || !f.CNF
 }
 
+// rerouteFixes returns those of fixes that are on one of the STARs into
+// airport.
+func rerouteFixes(fixes []string, airport av.ICAOAirportCode) []string {
+	if len(fixes) == 0 || db.DB == nil {
+		return nil
+	}
+	ap, ok := db.DB.Airports[airport]
+	if !ok {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(fixes), func(fix string) bool {
+		for _, star := range ap.STARs {
+			if star.Passes(fix) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
 // typeAddresses returns the ways to address a GA aircraft by its type and
 // the last three characters of its callsign, like "skyhawk 3 alpha bravo".
 func typeAddresses(callsign, acType string) []string {
@@ -374,6 +399,9 @@ func UpdateSpokenNames(aircraft map[string]Aircraft) map[string]Aircraft {
 		}
 		if len(ac.Fixes) > 0 {
 			ac.Fixes = spokenFixes(ids(ac.Fixes))
+		}
+		if len(ac.RerouteFixes) > 0 {
+			ac.RerouteFixes = spokenFixes(ids(ac.RerouteFixes))
 		}
 		if len(ac.ApproachFixes) > 0 {
 			approachFixes := make(map[string]map[string]string, len(ac.ApproachFixes))

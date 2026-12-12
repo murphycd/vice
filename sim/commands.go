@@ -922,6 +922,8 @@ func sayAgainIntent(commandType string) (speech.CommandIntent, error) {
 		cmdType = speech.SayAgainAirway
 	case "TIME":
 		cmdType = speech.SayAgainTime
+	case "ARRIVAL":
+		cmdType = speech.SayAgainArrival
 	default:
 		return nil, ErrInvalidCommandSyntax
 	}

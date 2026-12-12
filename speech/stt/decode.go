@@ -427,6 +427,9 @@ type decoding struct {
 
 	fixes        []name     // the fixes the aircraft can be sent to
 	approachList []approach // the approaches it can be given
+	rerouteFixes []name     // the fixes a reroute can send it direct to
+	destination  []name     // its destination's names
+	arrivalSTARs []name     // the STARs into its destination
 }
 
 type memoKey struct {
@@ -658,8 +661,9 @@ func isDirect(cmd string) bool {
 }
 
 // directFix returns the fix of a direct-to, with or without a turn
-// direction and a heading or fix after it, or the fixes of a direct to
-// several, separated by "..".
+// direction and a heading or fix after it, the fixes of a direct to
+// several, separated by "..", or the fix and STAR of a reroute, separated by
+// ".".
 func directFix(cmd string) (string, bool) {
 	if !isDirect(cmd) || cmd == "SAYAGAIN/FIX" {
 		return "", false
@@ -667,6 +671,21 @@ func directFix(cmd string) (string, bool) {
 	_, rest, _ := strings.Cut(cmd, "D")
 	fix, _, _ := strings.Cut(rest, "/")
 	return fix, true
+}
+
+// directFixes returns the fixes that the fix of directFix names: each of a
+// direct to several, and only the fix of a reroute, not its STAR.
+func directFixes(fix string) []string {
+	if fixes := strings.Split(fix, ".."); len(fixes) > 1 {
+		return fixes
+	}
+	fix, _, _ = strings.Cut(fix, ".")
+	return []string{fix}
+}
+
+// isReroute reports whether cmd is a reroute onto a STAR, D<fix>.<STAR>.
+func isReroute(cmd string) bool {
+	return isRouteDirect(cmd) && !strings.Contains(cmd, "..")
 }
 
 // onlyApproachFix reports whether the aircraft knows the fix only as one
@@ -721,12 +740,12 @@ func approachFixesNamed(cmds []string, ac *Aircraft) map[string]bool {
 	return named
 }
 
-// isDirectFixes reports whether cmd sends the aircraft direct to several
-// fixes in turn, as "direct X, direct Y, rest of route unchanged" does. It
-// isn't made part of a when-able, at-altitude or hold instruction, which take
-// one fix.
-func isDirectFixes(cmd string) bool {
-	return isDirect(cmd) && strings.Contains(cmd, "..")
+// isRouteDirect reports whether cmd gives the aircraft a route with the
+// direct, as "direct X, direct Y, rest of route unchanged" and a reroute onto
+// a STAR do. It isn't made part of a when-able, at-altitude or hold
+// instruction, which take one fix.
+func isRouteDirect(cmd string) bool {
+	return isDirect(cmd) && strings.Contains(cmd, ".")
 }
 
 // startsAtAltitude reports whether cmd is an instruction that LV and RC
@@ -739,7 +758,7 @@ func startsAtAltitude(cmd string) bool {
 		return true
 	}
 	if isAbsoluteHeading(cmd) || isDirect(cmd) && cmd != "SAYAGAIN/FIX" && !strings.Contains(cmd, "/") &&
-		!isDirectFixes(cmd) {
+		!isRouteDirect(cmd) {
 		return true
 	}
 	if freq, ok := strings.CutPrefix(cmd, "TO/"); ok {
@@ -796,9 +815,10 @@ func compose(cmds []string, ac *Aircraft) []string {
 	// "Expedite the right turn, heading three one zero": the turn is that
 	// of the heading or direct after the words, or else the one before
 	// them, in the direction said. A direct with no direction has no turn
-	// to expedite.
+	// to expedite, nor does a reroute, which can't be given one.
 	turns := func(cmd string) bool {
-		return !strings.Contains(cmd, "/") && cmd != "SAYAGAIN/FIX" && (isAbsoluteHeading(cmd) || isDirect(cmd))
+		return !strings.Contains(cmd, "/") && cmd != "SAYAGAIN/FIX" && !isReroute(cmd) &&
+			(isAbsoluteHeading(cmd) || isDirect(cmd))
 	}
 	for i, cmd := range cmds {
 		dir, ok := strings.CutPrefix(cmd, expediteTurnMarker)
@@ -841,7 +861,7 @@ func compose(cmds []string, ac *Aircraft) []string {
 		return ok || len(cmd) > 1 && cmd[0] == 'S' && isDigits(cmd[1:])
 	}
 	for i := 1; i+1 < len(cmds); i++ {
-		if cmds[i] != whenAbleMarker || !isDirect(cmds[i+1]) || cmds[i+1] == "SAYAGAIN/FIX" || isDirectFixes(cmds[i+1]) {
+		if cmds[i] != whenAbleMarker || !isDirect(cmds[i+1]) || cmds[i+1] == "SAYAGAIN/FIX" || isRouteDirect(cmds[i+1]) {
 			continue
 		}
 		h := i - 1
@@ -906,7 +926,7 @@ func compose(cmds []string, ac *Aircraft) []string {
 		cmds[i] = "SAYAGAIN/FIX"
 		for _, prev := range slices.Backward(cmds[:i]) {
 			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") &&
-				!isDirectFixes(prev) {
+				!isRouteDirect(prev) {
 				cmds[i] = "H" + fix + spec
 				break
 			}
@@ -915,8 +935,8 @@ func compose(cmds []string, ac *Aircraft) []string {
 
 	// A crossing with no fix is at the fix of the direct before it, or
 	// asks for the fix. One that names a fix is a crossing only if that
-	// is the fix of the direct. After a direct to several fixes, the
-	// crossing has to name the one it is at.
+	// is the fix of the direct. After a direct to several fixes, or a
+	// reroute onto a STAR, the crossing has to name the one it is at.
 	for i, cmd := range cmds {
 		rest, ok := strings.CutPrefix(cmd, crossMarker)
 		if !ok {
@@ -929,7 +949,7 @@ func compose(cmds []string, ac *Aircraft) []string {
 		}
 		for _, prev := range slices.Backward(cmds[:i]) {
 			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") {
-				if fixes := strings.Split(fix, ".."); named == "" && len(fixes) == 1 || slices.Contains(fixes, named) {
+				if named == "" && !isRouteDirect(prev) || slices.Contains(directFixes(fix), named) {
 					cmds[i] = "C" + util.Select(named == "", fix, named) + "/" + crossing
 				}
 				break
@@ -1059,7 +1079,7 @@ func compose(cmds []string, ac *Aircraft) []string {
 	// name one, or the pilot asks which fix was meant.
 	named := approachFixesNamed(cmds, ac)
 	for i, cmd := range cmds {
-		if fix, ok := directFix(cmd); ok && slices.ContainsFunc(strings.Split(fix, ".."), func(fix string) bool {
+		if fix, ok := directFix(cmd); ok && slices.ContainsFunc(directFixes(fix), func(fix string) bool {
 			return !named[fix] && onlyApproachFix(fix, ac)
 		}) {
 			cmds[i] = "SAYAGAIN/FIX"

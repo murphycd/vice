@@ -295,12 +295,9 @@ func sharedRun(fixes []string, wps WaypointArray) int {
 // onServedSTAR reports whether the fix is on a transition, the common route,
 // or a runway transition of one of the STARs the arrival serves.
 func (ar *Arrival) onServedSTAR(db Database, fix string) bool {
-	hasFix := func(_ string, wps WaypointArray) bool { return wps.containsFix(fix) }
-	runwayHasFix := func(_ RunwayID, wps WaypointArray) bool { return wps.containsFix(fix) }
 	for _, name := range ar.ServedSTARs() {
 		for _, icao := range ar.Airports {
-			if star, ok := db.AirportSTARs(icao)[name]; ok && (util.MapContains(star.Transitions, hasFix) ||
-				star.Common.containsFix(fix) || util.MapContains(star.RunwayWaypoints, runwayHasFix)) {
+			if star, ok := db.AirportSTARs(icao)[name]; ok && star.Passes(fix) {
 				return true
 			}
 		}
@@ -450,6 +447,15 @@ func (star STAR) RouteFrom(fix string) WaypointArray {
 		}
 	}
 	return nil
+}
+
+// Passes reports whether fix is on a transition, the common route, or a
+// runway transition of the STAR.
+func (star STAR) Passes(fix string) bool {
+	hasFix := func(_ string, wps WaypointArray) bool { return wps.containsFix(fix) }
+	runwayHasFix := func(_ RunwayID, wps WaypointArray) bool { return wps.containsFix(fix) }
+	return util.MapContains(star.Transitions, hasFix) || star.Common.containsFix(fix) ||
+		util.MapContains(star.RunwayWaypoints, runwayHasFix)
 }
 
 // RunwayTransition returns a copy of the STAR's transition to the runway.

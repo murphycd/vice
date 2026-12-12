@@ -248,10 +248,11 @@ func TestComposeRepeatedCommands(t *testing.T) {
 	}
 }
 
-// A direct to several fixes isn't made part of a when-able, at-altitude or
-// hold instruction, which take one fix, but like any direct it drops a
-// heading said with it. A crossing after it has to name its fix.
-func TestDirectFixesComposeAlone(t *testing.T) {
+// A direct to several fixes or onto a STAR isn't made part of a when-able,
+// at-altitude or hold instruction, which take one fix, but like any direct
+// it drops a heading said with it. A crossing after it has to name its fix,
+// and a reroute onto a STAR has no turn to expedite.
+func TestRouteDirectComposeAlone(t *testing.T) {
 	for _, tt := range []struct {
 		input, expected []string
 	}{
@@ -259,9 +260,15 @@ func TestDirectFixesComposeAlone(t *testing.T) {
 		{[]string{"H270", "DJENNY..MERIT"}, []string{"DJENNY..MERIT"}},
 		{[]string{atAltitudeMarker + "LV100", "DJENNY..MERIT"}, []string{"DJENNY..MERIT"}},
 		{[]string{"DJENNY..MERIT", holdMarker + "/R270"}, []string{"DJENNY..MERIT", "SAYAGAIN/FIX"}},
+		{[]string{"H270", whenAbleMarker, "DSAYCH.FERRL2"}, []string{"DSAYCH.FERRL2"}},
+		{[]string{atAltitudeMarker + "RC240", "DSAYCH.FERRL2"}, []string{"DSAYCH.FERRL2"}},
+		{[]string{"DSAYCH.FERRL2", holdMarker + "/R270"}, []string{"DSAYCH.FERRL2", "SAYAGAIN/FIX"}},
 		{[]string{"H270", whenAbleMarker, "DJENNY"}, []string{"H270/DJENNY"}},
 		{[]string{"DJENNY..MERIT", crossMarker + "MERIT/A80"}, []string{"DJENNY..MERIT", "CMERIT/A80"}},
 		{[]string{"DJENNY..MERIT", crossMarker + "/A80"}, []string{"DJENNY..MERIT", "SAYAGAIN/FIX"}},
+		{[]string{"DSAYCH.FERRL2", crossMarker + "SAYCH/A240"}, []string{"DSAYCH.FERRL2", "CSAYCH/A240"}},
+		{[]string{"DSAYCH.FERRL2", crossMarker + "/A240"}, []string{"DSAYCH.FERRL2", "SAYAGAIN/FIX"}},
+		{[]string{expediteTurnMarker + "L", "DSAYCH.FERRL2"}, []string{"DSAYCH.FERRL2"}},
 	} {
 		if got := compose(slices.Clone(tt.input), &Aircraft{}); !slices.Equal(got, tt.expected) {
 			t.Errorf("%v: got %v, want %v", tt.input, got, tt.expected)
