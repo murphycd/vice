@@ -241,8 +241,37 @@ func (s *Sim) ExpectDirect(tcw TCW, callsign av.ADSBCallsign, fix string) (speec
 func (s *Sim) DirectFix(tcw TCW, callsign av.ADSBCallsign, fix string, turn av.TurnDirection, delayReduction time.Duration) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if unable := s.unableOffRouteDirect(ac, fix); unable != nil {
+				return unable
+			}
 			return ac.DirectFix(fix, turn, s.State.SimTime, delayReduction)
 		})
+}
+
+// DirectFixes handles "proceed direct X, direct Y, rest of route unchanged":
+// the aircraft goes direct to each of fixes in turn and then on along its
+// route from the last, which must be on it.
+func (s *Sim) DirectFixes(tcw TCW, callsign av.ADSBCallsign, fixes []string, turn av.TurnDirection,
+	delayReduction time.Duration) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			return ac.DirectFixes(fixes, turn, s.State.SimTime, delayReduction)
+		})
+}
+
+// unableOffRouteDirect returns the pilot's answer to a direct to fix it
+// won't take, or nil. An IFR pilot in a center's airspace takes a direct
+// only to a fix it expects one to: one on its route or approach, its
+// destination, or one it was told to expect a direct to. A direct elsewhere
+// has to tie back into the route, as DirectFixes does. TRACON pilots go
+// direct to any fix nearby.
+func (s *Sim) unableOffRouteDirect(ac *Aircraft, fix string) speech.CommandIntent {
+	fix = strings.ToUpper(fix)
+	if fix == "" || !db.DB.IsARTCC(s.State.Facility) || ac.FlightRules != av.FlightRulesIFR ||
+		ac.isDepartureAirport(fix) || ac.Nav.ExpectsDirect(fix) {
+		return nil
+	}
+	return speech.MakeUnableIntent("unable. {fix} isn't in our route", fix)
 }
 
 // DirectFixWhenAble handles "fly heading hdg, when able proceed direct fix",
@@ -252,6 +281,9 @@ func (s *Sim) DirectFixWhenAble(tcw TCW, callsign av.ADSBCallsign, hdg int, hdgT
 	turn av.TurnDirection, delayReduction time.Duration) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if unable := s.unableOffRouteDirect(ac, fix); unable != nil {
+				return unable
+			}
 			return ac.DirectFixWhenAble(hdg, hdgTurn, fix, turn, s.State.SimTime, delayReduction)
 		})
 }
@@ -263,6 +295,9 @@ func (s *Sim) AssignLateralAtAltitude(tcw TCW, callsign av.ADSBCallsign, altitud
 	li nav.LateralInstruction, delayReduction time.Duration) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if unable := s.unableOffRouteDirect(ac, li.Fix); unable != nil {
+				return unable
+			}
 			return ac.AssignLateralAtAltitude(altitude, leaving, li, s.State.SimTime, delayReduction)
 		})
 }

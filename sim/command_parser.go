@@ -6,6 +6,7 @@ package sim
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,6 +172,18 @@ func parseHeading(spec string) (hdg int, toJoin bool, err error) {
 	return
 }
 
+// parseDirectFixes parses the fixes of a direct to several, given as
+// <fix>..<fix>; ok is false if spec has just one.
+func parseDirectFixes(spec string) (fixes []string, ok bool, err error) {
+	if fixes = strings.Split(spec, ".."); len(fixes) == 1 {
+		return nil, false, nil
+	}
+	if slices.ContainsFunc(fixes, func(fix string) bool { return len(fix) < 2 || strings.ContainsAny(fix, "/.") }) {
+		return nil, true, ErrInvalidCommandSyntax
+	}
+	return fixes, true, nil
+}
+
 // parseWhenAbleDirect parses the argument of an H, L, or R command for a
 // heading to fly until the pilot is able to proceed direct to a fix: the
 // heading and a D, LD, or RD direct, as in "120/RDWAVEY".
@@ -191,7 +204,7 @@ func parseWhenAbleDirect(spec string) (hdg int, fix string, turn av.TurnDirectio
 	} else if rest, ok := strings.CutPrefix(direct, "D"); ok {
 		fix = rest
 	}
-	if len(fix) < 2 || strings.ContainsAny(fix, "/+-") {
+	if len(fix) < 2 || strings.ContainsAny(fix, "/+-.") {
 		return 0, "", av.TurnClosest, false
 	}
 	return hdg, fix, turn, true
@@ -283,7 +296,7 @@ func parseLateralInstruction(cmd string) (nav.LateralInstruction, error) {
 		return nav.LateralInstruction{Degrees: deg, Turn: turn}, nil
 	}
 	direct := func(fix string, turn av.TurnDirection) (nav.LateralInstruction, error) {
-		if len(fix) < 3 || strings.ContainsAny(fix, "/+-") {
+		if len(fix) < 3 || strings.ContainsAny(fix, "/+-.") {
 			return nav.LateralInstruction{}, ErrInvalidCommandSyntax
 		}
 		return nav.LateralInstruction{Fix: fix, Turn: turn}, nil
@@ -766,6 +779,11 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 				return nil, err
 			}
 			return s.DescendViaSTAR(tcw, callsign, alt, runway, landing, delayReduction)
+		} else if fixes, ok, err := parseDirectFixes(command[1:]); ok {
+			if err != nil {
+				return nil, err
+			}
+			return s.DirectFixes(tcw, callsign, fixes, av.TurnClosest, delayReduction)
 		} else if components := strings.Split(command, "/"); len(components) > 1 && len(components[1]) > 1 {
 			fix := components[0][1:]
 
@@ -927,6 +945,12 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 		} else if hdg, fix, turn, ok := parseWhenAbleDirect(command[1:]); ok {
 			return s.DirectFixWhenAble(tcw, callsign, hdg, av.TurnLeft, fix, turn, delayReduction)
 		} else if len(command) >= 5 && command[1] == 'D' {
+			if fixes, ok, err := parseDirectFixes(command[2:]); ok {
+				if err != nil {
+					return nil, err
+				}
+				return s.DirectFixes(tcw, callsign, fixes, av.TurnLeft, delayReduction)
+			}
 			return s.DirectFix(tcw, callsign, command[2:], av.TurnLeft, delayReduction)
 		} else if l := len(command); l > 2 && command[l-1] == 'D' {
 			deg, err := parseNumber(command[1 : l-1])
@@ -1007,6 +1031,12 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 			}
 			return s.ReportingPointAdvisory(tcw, callsign, id, oclock, miles)
 		} else if len(command) >= 5 && command[1] == 'D' {
+			if fixes, ok, err := parseDirectFixes(command[2:]); ok {
+				if err != nil {
+					return nil, err
+				}
+				return s.DirectFixes(tcw, callsign, fixes, av.TurnRight, delayReduction)
+			}
 			return s.DirectFix(tcw, callsign, command[2:], av.TurnRight, delayReduction)
 		} else if l := len(command); l > 2 && command[l-1] == 'D' {
 			deg, err := parseNumber(command[1 : l-1])

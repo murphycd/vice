@@ -245,6 +245,32 @@ func TestNavigationCommands(t *testing.T) {
 			expected: "AAL870 DPUCKY/H180 EI22L",
 		},
 		{
+			name:       "direct fixes",
+			transcript: "United 300 proceed direct JENNY direct merit rest of route unchanged",
+			aircraft: map[string]Aircraft{
+				"United 300": {
+					Callsign: "UAL300",
+					Altitude: 15000,
+					State:    "arrival",
+					Fixes:    map[string]string{"jenny": "JENNY", "merit": "MERIT"},
+				},
+			},
+			expected: "UAL300 DJENNY..MERIT",
+		},
+		{
+			name:       "cleared direct fixes",
+			transcript: "United 300 cleared direct JENNY then direct merit",
+			aircraft: map[string]Aircraft{
+				"United 300": {
+					Callsign: "UAL300",
+					Altitude: 15000,
+					State:    "arrival",
+					Fixes:    map[string]string{"jenny": "JENNY", "merit": "MERIT"},
+				},
+			},
+			expected: "UAL300 DJENNY..MERIT",
+		},
+		{
 			name:       "direct fix",
 			transcript: "United 300 proceed direct JENNY",
 			aircraft: map[string]Aircraft{

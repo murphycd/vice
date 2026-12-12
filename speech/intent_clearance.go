@@ -38,6 +38,7 @@ const (
 	NavExpectDirect
 	NavExpectResumeSID
 	NavExpectResumeSTAR
+	NavDirectFixes // direct Fix, then direct each of ThenFixes, rest of route unchanged
 )
 
 // NavigationIntent represents navigation commands (direct, hold, depart fix, etc.)
@@ -50,13 +51,14 @@ type NavigationIntent struct {
 	Outbound         bool                          // for NavInterceptRadial
 	Airway           string                        // for NavJoinAirway
 	Procedure        string                        // SID or STAR name, for NavResumeSID, NavResumeSTAR, and NavExpectResume*
-	Turn             av.TurnDirection              // for NavDirectFix / NavDirectFixFromHold
+	Turn             av.TurnDirection              // for NavDirectFix, NavDirectFixes, NavDirectFixFromHold
 	HoldDirection    string                        // "left" or "right" for holds
 	HoldLegLength    string                        // e.g., "2 mile" or "1 minute"
 	AltRestriction   *av.AltitudeRestriction       // for Cross{FixAt,DistanceFromFixAt,DME}
 	SpeedRestriction *av.SpeedRestriction          // for Cross{FixAt,DistanceFromFixAt,DME}
 	Distance         float32                       // for Cross{DistanceFromFixAt,DME}
 	Direction        math.CardinalOrdinalDirection // for CrossDistanceFromFixAt
+	ThenFixes        string                        // for NavDirectFixes and NavDirectFixFromHold, separated by spaces; a string keeps the intent comparable
 }
 
 func (n NavigationIntent) Render(rt *RadioTransmission, r *rand.Rand) {
@@ -70,8 +72,27 @@ func (n NavigationIntent) Render(rt *RadioTransmission, r *rand.Rand) {
 		default:
 			rt.Add("direct {fix}", n.Fix)
 		}
+	case NavDirectFixes:
+		tmpl := "direct {fix}"
+		if n.Turn == av.TurnLeft || n.Turn == av.TurnRight {
+			tmpl = "[turn] " + util.Select(n.Turn == av.TurnLeft, "left", "right") + " direct {fix}"
+		}
+		args := []any{n.Fix}
+		for _, fix := range strings.Fields(n.ThenFixes) {
+			tmpl += ", direct {fix}"
+			args = append(args, fix)
+		}
+		rt.Add(tmpl+", rest of route unchanged", args...)
 	case NavDirectFixFromHold:
-		rt.Add("cancel [the|] hold[ and|,] depart {fix} direct {fix}", n.Fix, n.SecondFix)
+		tmpl, args := "cancel [the|] hold[ and|,] depart {fix} direct {fix}", []any{n.Fix, n.SecondFix}
+		if n.ThenFixes != "" {
+			for _, fix := range strings.Fields(n.ThenFixes) {
+				tmpl += ", direct {fix}"
+				args = append(args, fix)
+			}
+			tmpl += ", rest of route unchanged"
+		}
+		rt.Add(tmpl, args...)
 	case NavHold:
 		if n.HoldLegLength != "" {
 			rt.Add("hold "+n.HoldDirection+" of {fix}, "+n.HoldLegLength+" legs", n.Fix)

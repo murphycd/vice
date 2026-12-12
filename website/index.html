@@ -641,9 +641,18 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                   <tr>
                     <td><code>D<var>fix</var></code></td>
                     <td>Directs the aircraft to proceed direct to the given
-                    fix. (The specified fix must be in the aircraft's
-                    flight plan, including on the approach assigned to it.)</td>
+                    fix. In a center's airspace, an IFR pilot is unable unless the fix is in the aircraft's
+                    flight plan, on the approach assigned to it, its destination, or one it was told to expect a
+                    direct to; elsewhere the fix may be any within 150 nm.</td>
                     <td><code>DWAVEY</code></td>
+                  </tr>
+                  <tr>
+                    <td><code>D<var>fix</var>..<var>fix</var></code></td>
+                    <td>"Proceed direct <i>fix</i>, direct <i>fix</i>, rest of route unchanged." The aircraft goes direct
+                    to each fix in turn and then on along its route. The last fix must be in its flight plan; the
+                    others need not be. More than two fixes may be given, and <code>LD</code> or <code>RD</code>
+                    may start it to force the turn.</td>
+                    <td><code>DLEMNZ..WAVEY</code></td>
                   </tr>
                   <tr>
                     <td><code>LD<var>fix</var></code></td>
@@ -742,7 +751,9 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <td><code>H<var>fix</var></code></td>
                     <td><p>Directs the aircraft to hold at the specified fix using a published holding pattern.
                         (The specified fix must be in the aircraft's flight plan; for one that is not, first give them <code>D<var>fix</var></code>
-                        to add it and send them direct to it.)</p>
+                        to add it and send them direct to it. In a center's airspace an IFR pilot takes that only
+                        for a fix it expects, so there give <code>D<var>fix</var>..<var>fix</var></code> to a fix on
+                        the route.)</p>
                       <p>There are three ways to cause an aircraft to exit a hold:
                         1. Clearing them for the approach, if the hold is part of an approach assigned to the aircraft.
                         2. Giving "direct FIX".
@@ -1838,6 +1849,12 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                 <tr><td>Direct to Fix</td>
                   <td>
                     <i>Direct (fix)</i> /  <i>Proceed direct (fix)</i> /  <i>Cleared direct (fix)</i>
+                  </td>
+                </tr>
+                <tr><td>Direct, Rest of Route Unchanged</td>
+                  <td>
+                    <i>Proceed direct (fix), direct (fix), rest of route unchanged</i> /
+                    <i>Cleared direct (fix), then direct (fix)</i>
                   </td>
                 </tr>
                 <tr><td>Left/Right Direct</td>

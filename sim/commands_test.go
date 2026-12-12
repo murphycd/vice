@@ -279,3 +279,107 @@ func TestDirectFixToDepartureAirportAsksAgain(t *testing.T) {
 		t.Errorf("got %#v, want a request to say the fix again", intent)
 	}
 }
+
+// D<fix>..<fix>, "proceed direct X, direct Y, rest of route unchanged", with
+// LD and RD too. The Deer Park VOR, DPK, is near but off the aircraft's route
+// ONE TWO THREE FOUR KJFK.
+func TestDirectFixesCommand(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		turn    av.TurnDirection
+	}{
+		{"DDPK..FOUR", av.TurnClosest},
+		{"LDDPK..FOUR", av.TurnLeft},
+		{"RDDPK..FOUR", av.TurnRight},
+	} {
+		s, ac := makeFlightPlanDirectSim()
+		intent, err := s.runOneControlCommand(E2ETCW(), ac.ADSBCallsign, tc.command, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.command, err)
+		}
+		if n, ok := intent.(speech.NavigationIntent); !ok || n.Type != speech.NavDirectFixes || n.Turn != tc.turn {
+			t.Errorf("%s: readback %#v, want direct DPK, direct FOUR turning %v", tc.command, intent, tc.turn)
+		}
+		if got, want := routeFixes(ac), []string{"DPK", "FOUR", "KJFK"}; !slices.Equal(got, want) {
+			t.Errorf("%s: route is %v, want %v", tc.command, got, want)
+		}
+	}
+}
+
+// An IFR pilot in a center's airspace takes a direct only to a fix on its
+// route, its destination, or one it was told to expect, or one that "direct X,
+// direct Y, rest of route unchanged" ties back into the route, while a
+// TRACON's pilots and VFR pilots go direct to any fix nearby. The Deer Park
+// VOR, DPK, is near but off the aircraft's route ONE TWO THREE FOUR KJFK.
+// Undoing an instruction puts back the direct the pilot expected.
+func TestCenterPilotDirects(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		facility string
+		rules    av.FlightRules
+		expect   bool // the pilot was told to expect direct DPK
+		command  string
+		route    []string // how the route starts; nil if the pilot is unable
+	}{
+		{"off the route", "ZNY", av.FlightRulesIFR, false, "DDPK", nil},
+		{"off the route, expected", "ZNY", av.FlightRulesIFR, true, "DDPK", []string{"DPK", "KJFK"}},
+		{"on the route", "ZNY", av.FlightRulesIFR, false, "DTHREE", []string{"THREE", "FOUR", "KJFK"}},
+		{"destination off the route", "ZNY", av.FlightRulesIFR, false, "DKJFK", []string{"KJFK"}},
+		{"destination by its FAA id", "ZNY", av.FlightRulesIFR, false, "DJFK", []string{"JFK", "KJFK"}},
+		{"when able", "ZNY", av.FlightRulesIFR, false, "H090/DDPK", nil},
+		{"when able, on the route", "ZNY", av.FlightRulesIFR, false, "H090/DTHREE", []string{"THREE", "FOUR", "KJFK"}},
+		{"reaching an altitude", "ZNY", av.FlightRulesIFR, false, "RC30/DDPK", nil},
+		{"TRACON, reaching an altitude", "N90", av.FlightRulesIFR, false, "RC30/DDPK", []string{"DPK", "KJFK"}},
+		{"expected, rolled back", "ZNY", av.FlightRulesIFR, true, "DDPK; ROLLBACK; DDPK", []string{"DPK", "KJFK"}},
+		{"expect, rolled back", "ZNY", av.FlightRulesIFR, false, "EXPDIRDPK; ROLLBACK; DDPK", nil},
+		{"tied back", "ZNY", av.FlightRulesIFR, false, "DDPK..FOUR", []string{"DPK", "FOUR", "KJFK"}},
+		{"two fixes tied back", "ZNY", av.FlightRulesIFR, false, "DDPK..TWO..FOUR", []string{"DPK", "TWO", "FOUR", "KJFK"}},
+		{"not tied back", "ZNY", av.FlightRulesIFR, false, "DDPK..ZZZZZ", nil},
+		{"VFR", "ZNY", av.FlightRulesVFR, false, "DDPK", []string{"DPK", "KJFK"}},
+		{"TRACON", "N90", av.FlightRulesIFR, false, "DDPK", []string{"DPK", "KJFK"}},
+		{"TRACON, tied back", "N90", av.FlightRulesIFR, false, "DDPK..FOUR", []string{"DPK", "FOUR", "KJFK"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeFlightPlanDirectSim()
+			s.State.Facility = tc.facility
+			ac.FlightRules = tc.rules
+			if tc.expect {
+				ac.Nav.ExpectedDirectFix = "DPK"
+			}
+			unchanged := []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}
+			if tc.command == "DKJFK" || tc.command == "DJFK" {
+				// A route needn't end at the destination, as with overflights
+				// that end short of it.
+				ac.Nav.Waypoints = ac.Nav.Waypoints[:len(ac.Nav.Waypoints)-1]
+				unchanged = unchanged[:len(unchanged)-1]
+			}
+
+			cmds := strings.Split(tc.command, "; ")
+			for _, cmd := range cmds[:len(cmds)-1] {
+				if res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, cmd, 0, 0, ""); res.Error != nil {
+					t.Fatalf("%s: %v", cmd, res.Error)
+				}
+			}
+			intent, err := s.runOneControlCommand(E2ETCW(), ac.ADSBCallsign, cmds[len(cmds)-1], 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.route == nil {
+				if u, ok := intent.(speech.UnableIntent); !ok || !strings.Contains(u.Message, "isn't in our route") {
+					t.Fatalf("%s: pilot answered %#v, want unable, not in the route", tc.command, intent)
+				}
+			} else if _, unable := intent.(speech.Refusal); unable {
+				t.Fatalf("%s: pilot answered %#v", tc.command, intent)
+			}
+			if tc.route == nil {
+				if got := routeFixes(ac); !slices.Equal(got, unchanged) {
+					t.Errorf("%s: route is %v, want it unchanged", tc.command, got)
+				}
+				return
+			}
+			if got := routeFixes(ac); len(got) < len(tc.route) || !slices.Equal(got[:len(tc.route)], tc.route) {
+				t.Errorf("%s: route is %v, want it to start %v", tc.command, got, tc.route)
+			}
+		})
+	}
+}

@@ -242,6 +242,25 @@ func TestComposeRepeatedCommands(t *testing.T) {
 	}
 }
 
+// A direct to several fixes isn't made part of a when-able, at-altitude or
+// hold instruction, which take one fix, but like any direct it drops a
+// heading said with it.
+func TestDirectFixesComposeAlone(t *testing.T) {
+	for _, tt := range []struct {
+		input, expected []string
+	}{
+		{[]string{"H270", whenAbleMarker, "DJENNY..MERIT"}, []string{"DJENNY..MERIT"}},
+		{[]string{"H270", "DJENNY..MERIT"}, []string{"DJENNY..MERIT"}},
+		{[]string{atAltitudeMarker + "LV100", "DJENNY..MERIT"}, []string{"DJENNY..MERIT"}},
+		{[]string{"DJENNY..MERIT", holdMarker + "/R270"}, []string{"DJENNY..MERIT", "SAYAGAIN/FIX"}},
+		{[]string{"H270", whenAbleMarker, "DJENNY"}, []string{"H270/DJENNY"}},
+	} {
+		if got := compose(slices.Clone(tt.input), &Aircraft{}); !slices.Equal(got, tt.expected) {
+			t.Errorf("%v: got %v, want %v", tt.input, got, tt.expected)
+		}
+	}
+}
+
 // TestComposeClearanceIncludesIntercept checks that an intercept said with
 // an approach clearance, in each of the clearance's forms, is dropped.
 func TestComposeClearanceIncludesIntercept(t *testing.T) {
