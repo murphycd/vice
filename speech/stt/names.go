@@ -260,7 +260,11 @@ const expectedNameMargin = 0.1
 // which asks for the fix again, would beat a fair match to a fix: it
 // costs less as a request to say again, and a fair match earns little.
 func (d *decoding) readExpectedFix(pos int) []match {
-	names := d.directFixNames()
+	return d.readExpectedFixIn(pos, d.directFixNames())
+}
+
+// readExpectedFixIn is readExpectedFix for a fix among names.
+func (d *decoding) readExpectedFixIn(pos int, names []name) []match {
 	ms := d.readFixAs(pos, names, true)
 	if len(ms) == 0 {
 		ms = d.readFaintFix(pos, names)
@@ -524,6 +528,91 @@ func (d *decoding) fixesNamedElsewhere(pos int) []string {
 // that the controller can call its position.
 func (d *decoding) directFixNames() []name {
 	return util.FilterSlice(d.fixNames(), func(n name) bool { return n.id != d.aircraft.DepartureAirport })
+}
+
+// rerouteFixNames returns the fixes a reroute onto a STAR can send the
+// aircraft direct to: those it can be sent direct to and the scenario's
+// reroute fixes, which nothing else names.
+func (d *decoding) rerouteFixNames() []name {
+	if d.rerouteFixes != nil {
+		return d.rerouteFixes
+	}
+	names := append([]name{}, d.directFixNames()...)
+	known := make(map[string]bool)
+	for _, n := range names {
+		known[n.id] = true
+	}
+	added := make(map[string]bool)
+	for _, n := range makeNames(d.aircraft.RerouteFixes, 1) {
+		if !known[n.id] {
+			added[n.id] = true
+			names = append(names, n)
+		}
+	}
+	// The identifier itself, sounded out.
+	for _, id := range slices.Sorted(mapKeys(added)) {
+		if !slices.ContainsFunc(names, func(n name) bool { return n.spoken.text == strings.ToLower(id) }) {
+			names = append(names, name{spoken: makeVocabWord(strings.ToLower(id)), id: id, prior: identifierPrior})
+		}
+	}
+	slices.SortStableFunc(names, func(a, b name) int { return cmp.Compare(b.prior, a.prior) })
+	d.rerouteFixes = names
+	return names
+}
+
+// readDestination reads the words at pos as the aircraft's destination.
+func (d *decoding) readDestination(pos int) []match {
+	if d.destination == nil {
+		d.destination = []name{}
+		if d.aircraft.ArrivalAirport != "" && db.DB != nil {
+			d.destination = makeNames(spokenFixes([]string{d.aircraft.ArrivalAirport}), 1)
+		}
+	}
+	if len(d.destination) == 0 {
+		return nil
+	}
+	return d.readName(pos, d.destination)
+}
+
+// arrivalSTARNames returns the STARs into the aircraft's destination, as
+// they are spoken: "Feral two".
+func (d *decoding) arrivalSTARNames() []name {
+	if d.arrivalSTARs == nil {
+		d.arrivalSTARs = []name{}
+		if d.aircraft.ArrivalAirport != "" && db.DB != nil {
+			ap := db.DB.Airports[av.ICAOAirportCode(d.aircraft.ArrivalAirport)]
+			for _, id := range util.SortedMapKeys(ap.STARs) {
+				spoken := strings.ToLower(speech.GetSTARTelephony(id))
+				d.arrivalSTARs = append(d.arrivalSTARs, name{spoken: makeVocabWord(spoken), id: id, prior: 1})
+			}
+		}
+	}
+	return d.arrivalSTARs
+}
+
+// readArrivalSTAR reads the words at pos as one of arrivalSTARNames. Most
+// STARs are named for one of their fixes, so the words have to sound much
+// like the whole name and end in its number or come before "arrival", and
+// they are no STAR right after "direct". The number alone is none of them.
+func (d *decoding) readArrivalSTAR(pos int) []match {
+	stars := d.arrivalSTARNames()
+	if len(stars) == 0 || pos >= len(d.tokens) || d.tokens[pos].numeral || isNumberWord(d.text(pos)) ||
+		d.text(pos-1) == "direct" {
+		return nil
+	}
+	return slices.DeleteFunc(d.readNameAbove(pos, stars, sureNameFloor, false), func(m match) bool {
+		last := d.text(m.end - 1)
+		numbered := d.tokens[m.end-1].numeral || len(d.atomsAt(m.end-1)) > 0 || strings.IndexAny(last[len(last)-1:], "0123456789") == 0
+		return !numbered && !strings.HasPrefix(d.text(m.end), "arrival")
+	})
+}
+
+// readUnknownDestination reads the words at pos as a destination's name that
+// wasn't understood: words of no phraseology, not all of them small ones.
+func (d *decoding) readUnknownDestination(pos int) []match {
+	return slices.DeleteFunc(d.readUnknownName(pos), func(m match) bool {
+		return !slices.ContainsFunc(d.tokens[pos:m.end], func(tok token) bool { return !isStopword(tok.text) })
+	})
 }
 
 // namedBefore reports whether the name was said, exactly, after the

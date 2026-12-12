@@ -7,6 +7,7 @@ package stt
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mmp/vice/math"
@@ -66,18 +67,98 @@ func (p *phraseology) defineRouteRules() {
 	p.command("[proceed] left [turn] direct [to] [at] {fix_direct}", direct("LD")).in(categoryRoute)
 	p.command("[proceed] right [turn] direct [to] [at] {fix_direct}", direct("RD")).in(categoryRoute)
 	p.command("direct|proceed [direct] [to] [at] {fix_direct}", direct("D")).in(categoryRoute)
-	p.command("cleared [to] [at] {fix_direct}", direct("D")).in(categoryRoute)
-	p.orSayAgain(p.command("cleared direct [to] [at] {fix_direct}", direct("D")).in(categoryRoute), "FIX")
+	// "Cleared to Detroit Metro airport via ..." is a reroute, below, and no
+	// direct to the airport, however much of its name was heard or with
+	// "direct" taken to be missed.
+	viaNext := func(c captured) bool {
+		for pos := c.end; pos < c.end+4; pos++ {
+			switch w := c.d.text(pos); {
+			case w == "via":
+				return true
+			case w != "airport" && !c.d.isPlainWord(pos):
+				return false
+			}
+		}
+		return false
+	}
+	clearedDirect := func(c captured) string {
+		if c.str(0) == c.d.aircraft.ArrivalAirport && viaNext(c) {
+			return ""
+		}
+		return "D" + c.str(0)
+	}
+	p.command("cleared [to] [at] {fix_direct}", clearedDirect).in(categoryRoute)
+	p.orSayAgain(p.command("cleared direct [to] [at] {fix_direct}", clearedDirect).in(categoryRoute), "FIX")
 	// "Proceed direct LEMNZ, direct DENIS, rest of route unchanged". By voice
 	// both have to be fixes the aircraft knows, on its route or approach, so
 	// a first fix off the route has to be typed.
-	directFixes := func(c captured) string { return fmt.Sprintf("D%s..%s", c.str(0), c.str(1)) }
+	directFixes := func(c captured) string {
+		if c.str(0) == c.d.aircraft.ArrivalAirport {
+			// "Cleared to Detroit Metro airport via direct ...", a reroute
+			return ""
+		}
+		return fmt.Sprintf("D%s..%s", c.str(0), c.str(1))
+	}
 	p.command("direct|proceed|cleared [direct] [to] {fix_direct} [then] direct [to] {fix_direct} [rest of route unchanged]",
 		directFixes).in(categoryRoute)
 	// A word where the fix belongs that is no fix the aircraft knows.
 	sayAgainFix := func(captured) string { return "SAYAGAIN/FIX" }
 	p.command("direct|proceed [direct] [to] {unknown_word}", sayAgainFix).scaled(incompleteScale).incomplete = true
-	p.command("cleared direct [to] {unknown_word}", sayAgainFix).scaled(incompleteScale).incomplete = true
+	p.command("cleared direct [to] {unknown_word}", func(c captured) string {
+		if viaNext(c) {
+			return ""
+		}
+		return sayAgainFix(c)
+	}).scaled(incompleteScale).incomplete = true
+
+	// "Cleared to Detroit Metro airport via direct SAYCH, FERRL2 arrival"
+	// (7110.65 4-2-1, 4-2-5a.4): a reroute onto a STAR into the
+	// destination. Its fix may be one of the scenario's reroute fixes,
+	// which a direct alone can't name.
+	reroute := func(c captured) string { return fmt.Sprintf("D%s.%s", c.str(1), c.str(2)) }
+	p.command("cleared [to] [the] {destination} [airport] via [direct] {reroute_fix} [the] {arrival_star} [arrival]",
+		reroute).in(categoryRoute)
+	p.command("cleared [to] [the] {unknown_destination} [airport] via [direct] {reroute_fix} [the] {arrival_star} [arrival]",
+		reroute).in(categoryRoute)
+	// A reroute whose fix or STAR wasn't understood is asked for again;
+	// otherwise "cleared to Detroit Metro" would send the aircraft direct to
+	// the airport. "Via direct SAYCH, then as filed" or "rest of route
+	// unchanged" is no reroute, nor is anything to an airport with no STARs,
+	// and "via (a fix the aircraft knows)" alone is a direct to it.
+	sayAgain := func(what string) func(c captured) string {
+		return func(c captured) string {
+			next := c.d.text(c.end)
+			if next == "then" {
+				next = c.d.text(c.end + 1)
+			}
+			if len(c.d.arrivalSTARNames()) == 0 || next == "as" || next == "rest" {
+				return ""
+			}
+			return "SAYAGAIN/" + what
+		}
+	}
+	for _, dest := range []string{"{destination}", "{unknown_destination}"} {
+		incomplete := func(via string, build func(captured) string) {
+			p.command("cleared [to] [the] "+dest+" [airport] via "+via, build).scaled(incompleteScale).incomplete = true
+		}
+		incomplete("[direct] {reroute_fix}", func(c captured) string {
+			fix := c.str(1)
+			if slices.ContainsFunc(c.d.directFixNames(), func(n name) bool { return n.id == fix }) {
+				return ""
+			}
+			return sayAgain("ARRIVAL")(c)
+		})
+		incomplete("[direct] {reroute_fix} [the] {misheard_words} [{digit}] arrival", sayAgain("ARRIVAL"))
+		incomplete("[direct] {unknown_word} [the] {arrival_star} [arrival]", sayAgain("FIX"))
+		// "Cleared to Detroit Metro airport via the FERRL2 arrival": the fix
+		// is missing.
+		incomplete("[the] {arrival_star} [arrival]", func(c captured) string {
+			if c.str(1) == c.d.aircraft.STAR {
+				return ""
+			}
+			return sayAgain("FIX")(c)
+		})
+	}
 
 	p.command("expect [to] [go] direct [to] {fix}", direct("EXPDIR"))
 	// "Expect to resume" the procedure after a vector (7110.65 5-6-2d).
