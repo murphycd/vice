@@ -369,6 +369,7 @@ func (sg *Group) Finalize(e *util.ErrorLogger, catalogs map[string]map[string]*C
 	for i := range sg.VFRReportingPoints {
 		sg.VFRReportingPoints[i].Finalize(sg, sg.FacilityConfig.ControlPositions, e)
 	}
+	sg.checkRerouteFixes(e)
 
 	// Do after airports!
 	if len(sg.Scenarios) == 0 {
@@ -993,4 +994,24 @@ func (s *Scenario) atisAirports(sg *Group) (list []av.ICAOAirportCode, from stri
 		return config.ATISAirports, "configurations: " + s.ConfigurationString
 	}
 	return fa.ATISAirports, "facility_adaptations"
+}
+
+// checkRerouteFixes upper-cases the "reroute_fixes" and reports those that
+// can't be located or aren't on a STAR into one of the group's airports.
+func (sg *Group) checkRerouteFixes(e *util.ErrorLogger) {
+	for i, fix := range sg.RerouteFixes {
+		fix = strings.ToUpper(fix)
+		sg.RerouteFixes[i] = fix
+		if _, ok := sg.Locate(fix); !ok {
+			e.ErrorString("reroute_fixes: %q: unknown fix%s", fix, av.SuggestFixes(sg, fix, math.Point2LL{}))
+			continue
+		}
+		onSTAR := func(icao av.ICAOAirportCode) bool {
+			return slices.ContainsFunc(slices.Collect(maps.Values(db.DB.Airports[icao].STARs)),
+				func(star av.STAR) bool { return star.Passes(fix) })
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(sg.Airports)), onSTAR) {
+			e.ErrorString("reroute_fixes: %q: not on a STAR into any of the scenario group's airports", fix)
+		}
+	}
 }

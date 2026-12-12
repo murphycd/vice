@@ -1117,3 +1117,145 @@ func TestDirectFixes(t *testing.T) {
 		t.Errorf("route leaving the hold %v, want SAJUL DPK HAUPT and on", got)
 	}
 }
+
+// "Cleared to Detroit Metro airport via direct SAYCH, FERRL2 arrival" to an
+// aircraft on the TPGUN2: it goes direct SAYCH, on the FERRL2's JACCI
+// transition, and flies the FERRL2 from there. One descending via the TPGUN2
+// levels off and descends via the FERRL2 when told to. An altitude the
+// controller gave stays, as does one to take after a speed. One given a
+// heading before it turns flies the heading with the FERRL2 as its route, and
+// descend via puts it back on course along it. One in a hold at WLFMN leaves
+// it direct SAYCH, one expecting an approach joins the FERRL2's transition to
+// its runway, and one cleared for an approach is unable.
+func TestDirectSTAR(t *testing.T) {
+	newFlight := func(assigned float32) *FlightTest {
+		return NewArrivalFlight(t, ArrivalConfig{
+			Waypoints:        "WLFMN MAVVV TPGUN HLIWD",
+			DepartureAirport: "KJFK",
+			ArrivalAirport:   "KDTW",
+			AircraftType:     "A320",
+			InitialAltitude:  28000,
+			InitialSpeed:     280,
+			AssignedAltitude: assigned,
+			OnSTAR:           true,
+		})
+	}
+	ferrl := func(f *FlightTest) av.WaypointArray {
+		var e util.ErrorLogger
+		route := db.DB.Airports["KDTW"].STARs["FERRL2"].RouteFrom("SAYCH").InitializeLocations(db.Lookups{},
+			f.nav.FlightState.NmPerLongitude, f.nav.FlightState.MagneticVariation, false, &e)
+		if e.HaveErrors() || len(route) < 3 {
+			t.Fatalf("FERRL2 from SAYCH: %v %s", route, e.String())
+		}
+		for i := range route {
+			route[i].SetOnSTAR(true)
+		}
+		return route
+	}
+	fixes := func(wps []av.Waypoint) []string {
+		return util.MapSlice(wps, func(wp av.Waypoint) string { return wp.Fix })
+	}
+	wantReadback := speech.NavigationIntent{Type: speech.NavDirectSTAR, Fix: "SAYCH", Procedure: "FERRL2",
+		Airport: "KDTW"}
+
+	for _, tc := range []struct {
+		name       string
+		assigned   float32 // before
+		rate       float32
+		afterSpeed bool
+		want       float32 // assigned after; 0 for none
+	}{
+		{name: "descending via", rate: -1500, want: 27900},
+		{name: "level", want: 28000},
+		{name: "maintaining", assigned: 24000, want: 24000},
+		{name: "descent after a speed", afterSpeed: true},
+	} {
+		f := newFlight(tc.assigned)
+		f.nav.FlightState.Altitude, f.nav.FlightState.AltitudeRate = 27960, tc.rate
+		if tc.afterSpeed {
+			f.nav.Altitude.AfterSpeed = &AltitudeAfterSpeed{Altitude: 24000, Speed: av.MakeIAS(250)}
+		}
+		if intent := f.nav.DirectSTAR("FERRL2", ferrl(f), nil, f.simTime, 0); intent != wantReadback {
+			t.Errorf("%s: readback %#v, want %#v", tc.name, intent, wantReadback)
+		}
+		got := fixes(f.nav.AssignedWaypoints())
+		if len(got) < 4 || !slices.Equal(got[:3], []string{"SAYCH", "NUTTZ", "WNGNT"}) || got[len(got)-1] != "KDTW" {
+			t.Errorf("%s: route %v, want SAYCH NUTTZ WNGNT and on to KDTW", tc.name, got)
+		}
+		if a := f.nav.Altitude.Assigned; (a == nil) != (tc.want == 0) || a != nil && *a != tc.want {
+			t.Errorf("%s: assigned altitude %v, want %.0f", tc.name, a, tc.want)
+		}
+		if tc.afterSpeed {
+			if f.nav.Altitude.AfterSpeed == nil {
+				t.Errorf("%s: the altitude after the speed is gone", tc.name)
+			}
+			continue
+		}
+		// Then "descend via the FERRL2 arrival", once on the way to SAYCH:
+		// FL240 there.
+		f.StepUntil("turned direct SAYCH", func() bool {
+			return f.nav.Heading.Assigned == nil && len(f.nav.Waypoints) > 0 && f.nav.Waypoints[0].Fix == "SAYCH"
+		})
+		if _, unable := f.nav.DescendViaSTAR("FERRL2", nil, nil, f.simTime, 0).(speech.UnableIntent); unable {
+			t.Errorf("%s: unable to descend via the FERRL2", tc.name)
+		} else if target, ok := f.nav.routeAltitudeTarget(); f.nav.Altitude.Assigned != nil || !ok ||
+			target.fix != "SAYCH" || target.altitude != 24000 {
+			t.Errorf("%s: descending via the FERRL2 to %+v, want 24000 at SAYCH", tc.name, target)
+		}
+	}
+
+	f := newFlight(0)
+	f.nav.DirectSTAR("FERRL2", ferrl(f), nil, f.simTime, 0)
+	f.nav.AssignHeading(270, av.TurnClosest, f.simTime, 0)
+	f.StepUntil("on heading 270", func() bool { return f.nav.DeferredNavHeading == nil })
+	if h := f.nav.Heading.Assigned; h == nil || *h != 270 {
+		t.Errorf("vectored after the reroute: heading %v, want 270", h)
+	}
+	if got := fixes(f.nav.Waypoints); len(got) < 2 || got[0] != "SAYCH" || got[len(got)-1] != "KDTW" {
+		t.Errorf("vectored after the reroute: route %v, want SAYCH on to KDTW", got)
+	}
+	f.nav.DescendViaSTAR("FERRL2", nil, nil, f.simTime, 0)
+	f.StepUntil("back on course", func() bool { return f.nav.DeferredNavHeading == nil })
+	if got := fixes(f.nav.Waypoints); f.nav.Heading.Assigned != nil || len(got) == 0 || got[0] != "SAYCH" {
+		t.Errorf("descend via after the vector: heading %v, route %v, want on course to SAYCH",
+			f.nav.Heading.Assigned, got)
+	}
+
+	f = newFlight(0)
+	hold := altitudeTargetTestHold("WLFMN")
+	f.nav.HoldAtFix(f.callsign, "WLFMN", &hold)
+	if f.nav.Heading.Hold == nil {
+		t.Fatal("not holding at WLFMN")
+	}
+	if intent := f.nav.DirectSTAR("FERRL2", ferrl(f), nil, f.simTime, 0); intent != wantReadback {
+		t.Errorf("in a hold: readback %#v, want %#v", intent, wantReadback)
+	}
+	f.nav.departFix(f.nav.Waypoints[0], false, false)
+	if got := fixes(f.nav.Waypoints); len(got) < 3 || !slices.Equal(got[:3], []string{"WLFMN", "SAYCH", "NUTTZ"}) {
+		t.Errorf("route leaving the hold %v, want WLFMN SAYCH NUTTZ and on", got)
+	}
+
+	// KDTW's STARs have no runway transitions, so this one is made up: from
+	// COBBO, the FERRL2's last fix, to RWYFX.
+	f = newFlight(0)
+	route := ferrl(f)
+	cobbo := route[len(route)-1]
+	if cobbo.Fix != "COBBO" {
+		t.Fatalf("FERRL2 ends at %s, not COBBO", cobbo.Fix)
+	}
+	rwyfx := av.Waypoint{Fix: "RWYFX", Location: math.Point2LL{cobbo.Location[0] + 0.1, cobbo.Location[1]}}
+	f.nav.Approach.Assigned = &av.Approach{Runway: "21L"}
+	f.nav.DirectSTAR("FERRL2", route, map[string]av.WaypointArray{"21L": {cobbo, rwyfx}}, f.simTime, 0)
+	if got := fixes(f.nav.AssignedWaypoints()); !slices.Equal(got[len(got)-3:], []string{"COBBO", "RWYFX", "KDTW"}) {
+		t.Errorf("expecting runway 21L, route %v, want it to end COBBO RWYFX KDTW", got)
+	}
+
+	f = newFlight(0)
+	f.nav.Approach.Cleared = true
+	if _, unable := f.nav.DirectSTAR("FERRL2", ferrl(f), nil, f.simTime, 0).(speech.UnableIntent); !unable {
+		t.Error("cleared for an approach: not unable")
+	}
+	if got := fixes(f.nav.AssignedWaypoints()); got[0] != "WLFMN" {
+		t.Errorf("cleared for an approach: route %v, want it unchanged", got)
+	}
+}

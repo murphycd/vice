@@ -355,7 +355,8 @@ func TestArrivalSTARWaypoints(t *testing.T) {
 // arriving there: KSMF SUUTR4's NURAY transition reaches SUUTR at 280 knots,
 // which the common route's record for SUUTR leaves out. An arrival that
 // spawns on the common route of a STAR with no transitions flies it from
-// there.
+// there. A fix on none of the STAR's routes has no route from it, and the
+// STAR doesn't pass it.
 func TestSTARWaypointsFrom(t *testing.T) {
 	route := func(s string) WaypointArray {
 		wps, err := parseWaypoints(s)
@@ -390,6 +391,15 @@ func TestSTARWaypointsFrom(t *testing.T) {
 		}
 		if e.HaveErrors() {
 			t.Errorf("from %s: %s", tc.fix, e.String())
+		}
+	}
+
+	if wps := suutr4.RouteFrom("ELKOE"); wps != nil {
+		t.Errorf("from ELKOE: got %q, want none", wps.Encode())
+	}
+	for fix, want := range map[string]bool{"NURAY": true, "FOOLZ": true, "BAM": true, "ELKOE": false} {
+		if got := suutr4.Passes(fix); got != want {
+			t.Errorf("SUUTR4 passes %s: %v, want %v", fix, got, want)
 		}
 	}
 }

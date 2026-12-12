@@ -13,8 +13,9 @@ import (
 
 // ERAMRoute is the route ERAM has stored for a flight: the aircraft's route
 // when it appeared, as QU has amended it, and as a pilot's direct to a fix on
-// it has when the scope enters the pilot's instructions in ERAM too
-// (ERAMRouteDirect). Vectors and other directs leave it alone.
+// it or reroute onto a STAR has when the scope enters the pilot's instructions
+// in ERAM too (ERAMRouteDirect, ERAMReroute). Vectors and other directs leave
+// it alone.
 type ERAMRoute struct {
 	Waypoints []av.Waypoint
 	// Next is the index in Waypoints of the first point the aircraft hasn't

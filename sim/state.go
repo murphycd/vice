@@ -65,6 +65,9 @@ type CommonState struct {
 	ArrivalAirports   map[av.ICAOAirportCode]any
 	Fixes             map[string]math.Point2LL
 	VFRRunways        map[av.ICAOAirportCode]av.Runway // fixed for the sim; see Sim.vfrRunway
+	// RerouteFixes are the scenario's fixes off the arrivals' routes that
+	// speech recognition hears in a reroute onto another STAR.
+	RerouteFixes []string
 
 	ConfigurationId string // Short identifier for the configuration (from scenario's "configuration" field)
 
@@ -301,6 +304,8 @@ func newCommonState(config NewSimConfiguration, startTime time.Time, model *wx.M
 		Controllers: maps.Clone(config.ControlPositions),
 		Fixes:       config.Fixes,
 		VFRRunways:  make(map[av.ICAOAirportCode]av.Runway),
+
+		RerouteFixes: slices.Clone(config.RerouteFixes),
 
 		ConfigurationId: config.ConfigurationId,
 		ListedPositions: maps.Clone(config.ControllerConfiguration.ListedPositions),

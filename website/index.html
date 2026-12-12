@@ -655,6 +655,17 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <td><code>DLEMNZ..WAVEY</code></td>
                   </tr>
                   <tr>
+                    <td><code>D<var>fix</var>.<var>STAR</var></code></td>
+                    <td>"Cleared to <i>destination</i> airport via direct <i>fix</i>, <i>STAR</i> arrival." The
+                    aircraft goes direct to the fix and then flies the STAR, which must be one into its destination
+                    that passes the fix. It is then the aircraft's STAR, the one <code>DVS</code> descends it via.
+                    A pilot descending via the old STAR levels off until given an altitude or <code>DVS</code>.
+                    One cleared for an approach is unable.
+                    By voice, the fix must be one the aircraft can be sent direct to or one of the scenario's
+                    reroute fixes.</td>
+                    <td><code>DSAYCH.FERRL2</code></td>
+                  </tr>
+                  <tr>
                     <td><code>LD<var>fix</var></code></td>
                     <td>Proceed left direct to the given fix (forces a left turn).</td>
                     <td><code>LDHAYES</code></td>
@@ -1855,6 +1866,11 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                   <td>
                     <i>Proceed direct (fix), direct (fix), rest of route unchanged</i> /
                     <i>Cleared direct (fix), then direct (fix)</i>
+                  </td>
+                </tr>
+                <tr><td>Reroute Onto a STAR</td>
+                  <td>
+                    <i>Cleared to (destination) airport via direct (fix), (STAR) arrival</i>
                   </td>
                 </tr>
                 <tr><td>Left/Right Direct</td>
@@ -9556,7 +9572,9 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
               cleared on the amended route, direct to the first fix, if the pilot is on your frequency. Otherwise
               <code>QU</code> amends only ERAM's route. A direct to a fix on ERAM's route that the pilot takes,
               typed or spoken, also amends ERAM's route as <code>QU</code> does, without displaying it, whether it
-              is now, when able, at an altitude, or out of a hold. Headings set with <code>QS</code> and speeds followed by
+              is now, when able, at an altitude, or out of a hold. So does an arrival reroute the pilot takes
+              (<code>D<var>fix</var>.<var>STAR</var></code>): ERAM's route becomes the new one, direct to the fix
+              and along the STAR to the destination. Headings set with <code>QS</code> and speeds followed by
               <code>+</code> or <code>-</code> are not issued.</p>
           </section>
 

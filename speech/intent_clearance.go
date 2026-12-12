@@ -39,6 +39,7 @@ const (
 	NavExpectResumeSID
 	NavExpectResumeSTAR
 	NavDirectFixes // direct Fix, then direct each of ThenFixes, rest of route unchanged
+	NavDirectSTAR  // cleared to Airport via direct Fix, then the STAR Procedure
 )
 
 // NavigationIntent represents navigation commands (direct, hold, depart fix, etc.)
@@ -50,7 +51,8 @@ type NavigationIntent struct {
 	Radial           math.MagneticHeading          // for NavInterceptRadial
 	Outbound         bool                          // for NavInterceptRadial
 	Airway           string                        // for NavJoinAirway
-	Procedure        string                        // SID or STAR name, for NavResumeSID, NavResumeSTAR, and NavExpectResume*
+	Procedure        string                        // SID or STAR name, for NavResumeSID, NavResumeSTAR, NavExpectResume*, and NavDirectSTAR
+	Airport          av.ICAOAirportCode            // the destination, for NavDirectSTAR
 	Turn             av.TurnDirection              // for NavDirectFix, NavDirectFixes, NavDirectFixFromHold
 	HoldDirection    string                        // "left" or "right" for holds
 	HoldLegLength    string                        // e.g., "2 mile" or "1 minute"
@@ -83,6 +85,8 @@ func (n NavigationIntent) Render(rt *RadioTransmission, r *rand.Rand) {
 			args = append(args, fix)
 		}
 		rt.Add(tmpl+", rest of route unchanged", args...)
+	case NavDirectSTAR:
+		rt.Add("cleared to {airport} via direct {fix}, [the|] {star} arrival", n.Airport, n.Fix, n.Procedure)
 	case NavDirectFixFromHold:
 		tmpl, args := "cancel [the|] hold[ and|,] depart {fix} direct {fix}", []any{n.Fix, n.SecondFix}
 		if n.ThenFixes != "" {

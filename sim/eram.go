@@ -331,7 +331,7 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect b
 		_ = s.SendRouteCoordinates(tcw, acid, -1)
 		return "", "", av.ErrNoMatchingFix
 	}
-	s.amendERAMRoute(ac, fp, prefix, i)
+	s.amendERAMRoute(ac, fp, prefix, i, "")
 
 	var readback string
 	if issueDirect && s.TCWCanCommandAircraft(tcw, ac) {
@@ -369,20 +369,55 @@ func (s *Sim) ERAMRouteDirect(tcw TCW, callsign av.ADSBCallsign, fix string) {
 		return
 	}
 	if i := ac.ERAMRoute.indexAhead(fix); i != -1 {
-		before, fpRoute := ac.ERAMRoute, ac.FlightPlan.Route
-		s.amendERAMRoute(ac, ac.FlightPlan, nil, i)
-		// Undoing the transmission undoes the amendment too.
-		if last := s.lastSTTCommands[tcw]; last != nil && last.Callsign == callsign {
-			last.ERAMRoute, last.FlightPlanRoute, last.AmendedFlightPlanRoute = &before, fpRoute, ac.FlightPlan.Route
-		}
-		s.publish()
+		s.amendERAMRouteForPilot(tcw, ac, nil, i, "")
 	}
+}
+
+// ERAMReroute amends ERAM's route, as ERAMRouteDirect does for a direct, for
+// an arrival reroute the aircraft's pilot took: direct to fix and along star
+// to the destination. The flight plan's route names the STAR.
+func (s *Sim) ERAMReroute(tcw TCW, callsign av.ADSBCallsign, fix, star string) {
+	ac := s.Aircraft[callsign]
+	if ac == nil || ac.FlightPlan == nil || !s.TCWCanModifyFlightPlan(tcw, ac.FlightPlan) {
+		return
+	}
+	route, _, unable := ac.starRouteFrom(fix, star)
+	if unable != nil {
+		return
+	}
+	// The new route replaces all of the old one but its destination.
+	i := len(ac.ERAMRoute.Waypoints)
+	if dest := ac.Nav.FlightState.ArrivalAirport; i > 0 && ac.ERAMRoute.Waypoints[i-1].Fix == dest.Fix {
+		i--
+	} else {
+		route = append(route, dest)
+	}
+	s.amendERAMRouteForPilot(tcw, ac, route, i, fix+" "+star)
+}
+
+// amendERAMRouteForPilot amends ERAM's route as amendERAMRoute does, for an
+// instruction the pilot took in the last transmission from tcw. Undoing the
+// transmission undoes the amendment too.
+func (s *Sim) amendERAMRouteForPilot(tcw TCW, ac *Aircraft, wps []av.Waypoint, i int, filed string) {
+	before, fpRoute := ac.ERAMRoute, ac.FlightPlan.Route
+	s.amendERAMRoute(ac, ac.FlightPlan, wps, i, filed)
+	if last := s.lastSTTCommands[tcw]; last != nil && last.Callsign == ac.ADSBCallsign {
+		// A reroute and a direct in one transmission amend the route
+		// twice, and undoing it goes back to before the first.
+		if last.ERAMRoute == nil {
+			last.ERAMRoute, last.FlightPlanRoute = &before, fpRoute
+		}
+		last.AmendedFlightPlanRoute = ac.FlightPlan.Route
+	}
+	s.publish()
 }
 
 // amendERAMRoute replaces the points of the aircraft's ERAM route before the
 // one at index i with wps, and the flight plan's route with the amended route
-// from an FRD for the aircraft's present position.
-func (s *Sim) amendERAMRoute(ac *Aircraft, fp *FlightPlan, wps []av.Waypoint, i int) {
+// from an FRD for the aircraft's present position. That lists the route's
+// points, unless filed gives it as a flight plan would, such as "SAYCH
+// FERRL2".
+func (s *Sim) amendERAMRoute(ac *Aircraft, fp *FlightPlan, wps []av.Waypoint, i int, filed string) {
 	// The FRD is taken from the first fix of the route being replaced.
 	var frd string
 	old := ac.ERAMRoute.Ahead()
@@ -391,16 +426,19 @@ func (s *Sim) amendERAMRoute(ac *Aircraft, fp *FlightPlan, wps []av.Waypoint, i 
 	}
 	ac.ERAMRoute.amend(wps, i)
 
-	route := av.WaypointArray(util.FilterSlice(ac.ERAMRoute.Waypoints, func(wp av.Waypoint) bool {
-		return !strings.HasPrefix(wp.Fix, "_")
-	}))
-	// Flight plan routes leave off the destination airport, which readouts
-	// add, but the waypoints end there.
-	if n := len(route); n > 0 && route[n-1].Fix == string(fp.ArrivalAirport) {
-		route = route[:n-1]
+	if filed == "" {
+		route := av.WaypointArray(util.FilterSlice(ac.ERAMRoute.Waypoints, func(wp av.Waypoint) bool {
+			return !strings.HasPrefix(wp.Fix, "_")
+		}))
+		// Flight plan routes leave off the destination airport, which readouts
+		// add, but the waypoints end there.
+		if n := len(route); n > 0 && route[n-1].Fix == string(fp.ArrivalAirport) {
+			route = route[:n-1]
+		}
+		filed = route.RouteString()
 	}
 	// "/." marks a route that begins at the present position.
-	fp.Route = "/. " + strings.TrimSpace(frd+" "+route.RouteString())
+	fp.Route = "/. " + strings.TrimSpace(frd+" "+filed)
 }
 
 // isNamedFix reports whether wp is at a published fix, navaid, or airport, as

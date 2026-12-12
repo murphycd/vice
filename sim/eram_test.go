@@ -444,6 +444,76 @@ func TestERAMRouteDirectRollback(t *testing.T) {
 	}
 }
 
+// An arrival reroute the pilot took amends ERAM's route to the new one, direct
+// to the fix and along the STAR to the destination, if the controller can
+// amend the flight plan. The flight plan's route names the STAR. A direct
+// after the reroute in the same transmission is along the new route, and one
+// before it is moot. Undoing the transmission puts back ERAM's old route.
+func TestERAMReroute(t *testing.T) {
+	tpgun := []string{"WLFMN", "MAVVV", "TPGUN", "HLIWD"}
+	for _, tc := range []struct {
+		name, cmds     string
+		otherTrack     bool
+		directFix, fix string
+		want           []string // how ERAM's route starts
+		fpEnd          string   // how the flight plan's route ends
+	}{
+		{name: "reroute", cmds: "DSAYCH.FERRL2", fix: "SAYCH", want: []string{"SAYCH", "NUTTZ", "WNGNT", "FERRL"},
+			fpEnd: " SAYCH FERRL2"},
+		{name: "direct after", cmds: "DSAYCH.FERRL2 DFERRL", directFix: "FERRL", fix: "SAYCH",
+			want: []string{"FERRL", "GMOTR"}, fpEnd: " FERRL GMOTR CHEWZ COBBO"},
+		{name: "direct before", cmds: "DMAVVV DSAYCH.FERRL2", fix: "SAYCH",
+			want: []string{"SAYCH", "NUTTZ", "WNGNT", "FERRL"}, fpEnd: " SAYCH FERRL2"},
+		{name: "another controller's track", cmds: "DSAYCH.FERRL2", otherTrack: true, fix: "SAYCH", want: tpgun},
+		{name: "unable", cmds: "DSAYCH.TPGUN2", want: tpgun},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeRerouteSim(t)
+			fpRoute := ac.FlightPlan.Route
+			res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, tc.cmds, 0, 0, "")
+			if res.Error != nil {
+				t.Fatal(res.Error)
+			}
+			if res.DirectFix != tc.directFix || res.RerouteFix != tc.fix || (tc.fix != "") != (res.RerouteSTAR == "FERRL2") {
+				t.Fatalf("direct %q, reroute %q %q; want direct %q, reroute %q FERRL2", res.DirectFix,
+					res.RerouteFix, res.RerouteSTAR, tc.directFix, tc.fix)
+			}
+			if tc.otherTrack {
+				delete(s.PrivilegedTCWs, E2ETCW())
+				ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "126.0", "OTHER"
+			}
+			// As the dispatcher does
+			if res.RerouteSTAR != "" {
+				s.ERAMReroute(E2ETCW(), ac.ADSBCallsign, res.RerouteFix, res.RerouteSTAR)
+			}
+			if res.DirectFix != "" {
+				s.ERAMRouteDirect(E2ETCW(), ac.ADSBCallsign, res.DirectFix)
+			}
+
+			got := eramRouteFixes(ac)
+			if len(got) < len(tc.want) || !slices.Equal(got[:len(tc.want)], tc.want) || got[len(got)-1] != "KDTW" {
+				t.Errorf("ERAM's route is %v, want it to start %v and end at KDTW", got, tc.want)
+			}
+			if fp := ac.FlightPlan.Route; tc.want[0] == tpgun[0] && fp != fpRoute {
+				t.Errorf("flight plan route is %q, want it unchanged", fp)
+			} else if tc.want[0] != tpgun[0] && (!strings.HasPrefix(fp, "/. ") || !strings.HasSuffix(fp, tc.fpEnd)) {
+				t.Errorf("flight plan route is %q, want it from the present position, ending %q", fp, tc.fpEnd)
+			}
+
+			if tc.otherTrack {
+				return
+			}
+			s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "ROLLBACK", 0, 0, "")
+			if got := eramRouteFixes(ac); len(got) < 4 || !slices.Equal(got[:4], tpgun) {
+				t.Errorf("after rollback ERAM's route is %v, want it to start %v", got, tpgun)
+			}
+			if ac.FlightPlan.Route != fpRoute {
+				t.Errorf("after rollback flight plan route is %q, want %q", ac.FlightPlan.Route, fpRoute)
+			}
+		})
+	}
+}
+
 // TestDeriveERAMFixPairFullyContained verifies that a departure whose
 // destination is a local facility airport (an internal / fully-contained
 // flight) gets the destination airport as its exit fix instead of a

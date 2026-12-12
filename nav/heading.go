@@ -38,6 +38,10 @@ type DeferredNavHeading struct {
 	// Waypoints, if any, the route it takes up then.
 	Heading   Heading
 	Waypoints []av.Waypoint
+	// Reroute is set when Waypoints are a new route the aircraft was
+	// cleared on rather than a direct along its own. A heading, direct, or
+	// return to course given before the pilot takes it up keeps it.
+	Reroute bool
 
 	// SnapshotAltitudeOnEffect, when true, causes the current altitude to be captured into
 	// Altitude.Cleared, as a floor, when this deferred heading takes effect. Used when vectoring an
@@ -298,10 +302,22 @@ func (nav *Nav) FlyRunwayHeading(airport av.ICAOAirportCode, departed string, si
 func (nav *Nav) enqueueHeading(hdg math.MagneticHeading, turn av.TurnDirection, approachCleared bool, simTime Time, delayReduction time.Duration) {
 	nav.LateralAtAltitude = nil
 	d := max(nav.drawHeadingDelay(approachCleared)-delayReduction, 0)
-	nav.DeferredNavHeading = &DeferredNavHeading{
+	nav.deferNavHeading(&DeferredNavHeading{
 		Time:    simTime.Add(d),
 		Heading: Heading{Assigned: &hdg, Turn: &turn},
+	})
+}
+
+// deferNavHeading makes dh the pending instruction, keeping a pending
+// reroute's route if dh has none of its own.
+func (nav *Nav) deferNavHeading(dh *DeferredNavHeading) {
+	if old := nav.DeferredNavHeading; old != nil && old.Reroute {
+		if len(dh.Waypoints) == 0 {
+			dh.Waypoints = old.Waypoints
+		}
+		dh.Reroute = true
 	}
+	nav.DeferredNavHeading = dh
 }
 
 // drawHeadingDelay returns the pilot's delay before starting a turn the
@@ -346,15 +362,15 @@ func (nav *Nav) enqueueDirectFix(wps []av.Waypoint, turn av.TurnDirection, whenA
 	if turn != av.TurnClosest {
 		dh.Heading.Turn = &turn
 	}
-	nav.DeferredNavHeading = dh
+	nav.deferNavHeading(dh)
 }
 
 func (nav *Nav) enqueueOnCourse(simTime Time, delayReduction time.Duration) {
 	nav.LateralAtAltitude = nil
 	d := max(nav.drawDelay(nav.Delays.OnCourse)-delayReduction, 0)
-	nav.DeferredNavHeading = &DeferredNavHeading{
+	nav.deferNavHeading(&DeferredNavHeading{
 		Time: simTime.Add(d),
-	}
+	})
 }
 
 // activateDeferredHeading puts a controller's heading, direct, or hold into
