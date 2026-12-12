@@ -15,8 +15,8 @@
   "audio_duration_ms": 5448,
   "processor": "GPU: NVIDIA GeForce RTX 3090 (24322MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "N252YC",
+  "command": "HEARD",
   "reason": "vectors across the localizer is informational",
   "stt_aircraft": {
     "Cair 30 64": {

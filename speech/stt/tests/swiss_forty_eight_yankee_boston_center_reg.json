@@ -9,8 +9,8 @@
   "audio_duration_ms": 2120,
   "processor": "GPU: NVIDIA GeForce RTX 5080 (15977MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "SWR48Y",
+  "command": "HEARD",
   "stt_aircraft": {
     "Air Portugal one 60": {
       "Callsign": "TAP160",

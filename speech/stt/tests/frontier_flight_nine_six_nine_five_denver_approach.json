@@ -15,8 +15,8 @@
   "audio_duration_ms": 5704,
   "processor": "GPU: NVIDIA GeForce GTX 1660 (6180MB)",
   "whisper_model": "ggml-small.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "FFT9695",
+  "command": "HEARD",
   "reason": "radar contact alone needs no action",
   "stt_aircraft": {
     "Air Transport 14 94 heavy": {

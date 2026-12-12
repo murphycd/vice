@@ -156,7 +156,16 @@ type PendingContact struct {
 	HasQueuedEmergency     bool                      // For departures: trigger emergency after contact
 	PrebuiltTransmission   *speech.RadioTransmission // For emergency transmissions: pre-built message
 	ATIS                   string                    // For arrivals: the ATIS letter the pilot reports, if any
+	Repeats                int                       // How many times the pilot has made the call before, unanswered
 }
+
+// A pilot whose first call to a controller goes unanswered makes it again
+// after unansweredCallWait, up to maxUnansweredRepeats more times.
+const (
+	maxUnansweredRepeats  = 2
+	unansweredCallWaitMin = 15 * time.Second
+	unansweredCallWaitMax = 20 * time.Second
+)
 
 // PilotTransmission is what a pilot who has called a controller says,
 // rendered from the aircraft's state when it was published.
@@ -215,6 +224,11 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 	// A pilot who read back a frequency change has nothing more to say to
 	// the controller they are leaving.
 	if !pc.Type.isInitialCheckIn() && s.leavingFrequency(ac.ADSBCallsign, pc.TCP) {
+		return false
+	}
+	// A pilot calling again because no one answered stops once the
+	// controller has spoken to them.
+	if pc.Repeats > 0 && ac.addressedSince(pc) {
 		return false
 	}
 
@@ -283,6 +297,13 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 // queued came after it.
 func (ac *Aircraft) instructedSince(pc PendingContact) bool {
 	return ac.LastInstructionFrequency == ControlPosition(pc.TCP) && !ac.LastInstructionTime.Before(pc.QueuedTime)
+}
+
+// addressedSince reports whether the controller the contact is for has
+// spoken to the pilot since the pilot queued it, as instructedSince does
+// for instructions.
+func (ac *Aircraft) addressedSince(pc PendingContact) bool {
+	return ac.LastAddressedFrequency == ControlPosition(pc.TCP) && !ac.LastAddressedTime.Before(pc.QueuedTime)
 }
 
 // cullStaleContacts drops the pending contacts that no longer apply. It also
@@ -504,6 +525,19 @@ func (s *Sim) deliverContact(pc PendingContact, pt PilotTransmission) {
 
 	case PendingTransmissionGoAround:
 		ac.SentAroundForSpacing = false
+	}
+
+	// The pilot calls again if no one answers.
+	if pc.Type.isInitialCheckIn() && pc.Repeats < maxUnansweredRepeats {
+		s.addPendingContact(PendingContact{
+			ADSBCallsign:           pc.ADSBCallsign,
+			TCP:                    pc.TCP,
+			ReadyTime:              s.State.SimTime.Add(s.Rand.DurationRange(unansweredCallWaitMin, unansweredCallWaitMax)),
+			Type:                   pc.Type,
+			ReportDepartureHeading: pc.ReportDepartureHeading,
+			ATIS:                   pc.ATIS,
+			Repeats:                pc.Repeats + 1,
+		})
 	}
 
 	s.eventStream.Post(Event{

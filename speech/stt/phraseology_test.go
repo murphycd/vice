@@ -1223,12 +1223,12 @@ func TestVFRCommands(t *testing.T) {
 			expected: "N345 GA",
 		},
 		{
-			name:       "callsign plus facility name for IFR returns empty",
+			name:       "callsign plus facility name for IFR is only heard",
 			transcript: "American 421 boston approach",
 			aircraft: map[string]Aircraft{
 				"American 421": {Callsign: "AAL421", State: "arrival"},
 			},
-			expected: "",
+			expected: "AAL421 HEARD",
 		},
 		{
 			name:       "radar services terminated",

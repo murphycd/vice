@@ -9,8 +9,8 @@
   "audio_duration_ms": 6856,
   "processor": "GPU: NVIDIA GeForce RTX 4080 SUPER (16045MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "N1227",
+  "command": "HEARD",
   "stt_aircraft": {
     "Moxy four zero one": {
       "Callsign": "MXY401",

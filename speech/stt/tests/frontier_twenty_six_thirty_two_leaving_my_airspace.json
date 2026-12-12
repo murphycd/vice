@@ -15,8 +15,8 @@
   "audio_duration_ms": 4296,
   "processor": "GPU: NVIDIA GeForce RTX 5060 Ti (16050MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "FFT2632",
+  "command": "HEARD",
   "reason": "frequency change approved",
   "stt_aircraft": {
     "Bigstripe one 17": {
