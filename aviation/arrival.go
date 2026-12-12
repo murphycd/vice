@@ -365,6 +365,27 @@ func (star STAR) RouteFrom(fix string) WaypointArray {
 	return nil
 }
 
+// Passes reports whether one of the STAR's routes passes over fix.
+func (star STAR) Passes(fix string) bool {
+	on := func(wps WaypointArray) bool {
+		return slices.ContainsFunc(wps, func(wp Waypoint) bool { return wp.Fix == fix })
+	}
+	if on(star.Common) {
+		return true
+	}
+	for _, wps := range star.Transitions {
+		if on(wps) {
+			return true
+		}
+	}
+	for _, wps := range star.RunwayWaypoints {
+		if on(wps) {
+			return true
+		}
+	}
+	return false
+}
+
 // RunwayTransition returns a copy of the STAR's transition to the runway.
 // One charted for both parallels, "16B", serves each of them.
 func (star STAR) RunwayTransition(rwy string) (WaypointArray, bool) {

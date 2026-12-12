@@ -114,6 +114,7 @@ func (sg *Group) NewSimConfiguration(scenarioName string, lc sim.LaunchConfig) (
 		DepartureRunways:           sc.DepartureRunways,
 		ArrivalRunways:             sc.ArrivalRunways,
 		VFRReportingPoints:         sg.VFRReportingPoints,
+		RerouteFixes:               sg.RerouteFixes,
 		MagneticVariation:          sg.MagneticVariation,
 		NmPerLongitude:             sg.NmPerLongitude,
 		Airports:                   sg.Airports,

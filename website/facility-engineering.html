@@ -4300,6 +4300,15 @@
                     <td>The name for the scenario group.  This name cannot be the same as the name for any of the other scenario groups.</td>
                   </tr>
                   <tr>
+                    <td>"reroute_fixes"</td>
+                    <td>Array of strings</td>
+                    <td>(<i>Optional</i>) Fixes off the arrivals' routes that controllers send them direct to in a
+                      reroute onto another STAR: "cleared to (destination) airport via direct (fix), (STAR) arrival".
+                      Each must be on a STAR into one of the scenario group's airports. Speech recognition hears one of these fixes only in such a reroute, and only for an aircraft
+                      whose destination has a STAR that passes the fix. A direct alone has to be to a fix the aircraft
+                      already knows. Example: <code>"reroute_fixes": ["SAYCH", "JACCI"]</code>.</td>
+                  </tr>
+                  <tr>
                     <td>"scenarios"</td>
                     <td>Object</td>
                     <td>This defines all of the ATC scenarios that are available in the scenario group. See the <a href="#fe-scenarios">scenarios section</a> for details.</td>
