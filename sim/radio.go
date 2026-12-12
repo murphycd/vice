@@ -137,6 +137,7 @@ const (
 	PendingTransmissionEstablished                                                     // "Established" on the approach, as the controller asked
 	PendingTransmissionReleaseRequest                                                  // Departure at an airport without a tower ready for its release
 	PendingTransmissionCancelIFR                                                       // Arrival at an airport without a tower canceling IFR
+	PendingTransmissionReadyToCopy                                                     // "Ready to copy", after the controller said a route amendment is coming
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -273,6 +274,10 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 	case PendingTransmissionEstablished:
 		return ac.Nav.EstablishedOnApproach()
 
+	case PendingTransmissionReadyToCopy:
+		// Moot once the amendment came in.
+		return ac.Instructions.ReadyToCopy
+
 	case PendingTransmissionSpontaneousReportingPointInSight:
 		return ac.Sightings.ReportingPoint != nil && !ac.Nav.Approach.EffectivelyCleared()
 
@@ -402,9 +407,11 @@ func (s *Sim) setControllerFrequency(ac *Aircraft, pos ControlPosition) {
 		s.clearAircraftSTTCommands(ac.ADSBCallsign)
 		ac.ControllerFrequency = pos
 		// A frequency change the previous controller wanted at a fix or an
-		// altitude, and a report they asked for, are moot.
+		// altitude, a report they asked for, and an amendment they had for
+		// the pilot are moot.
 		ac.Instructions.ConditionalContact = nil
 		ac.Instructions.ReportEstablished = false
+		ac.Instructions.ReadyToCopy = false
 	}
 }
 
@@ -990,6 +997,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionEstablished:
 		rt = &speech.RadioTransmission{Type: speech.RadioTransmissionContact}
 		ac.establishedReport().Render(rt, r)
+
+	case PendingTransmissionReadyToCopy:
+		rt = speech.MakeContactTransmission("[ready to copy|go ahead|ready to copy, go ahead]")
 
 	case PendingTransmissionRequestVisual:
 		// Pilot just reports field in sight and requests "the visual" —

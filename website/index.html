@@ -688,7 +688,8 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <td>"Proceed direct <i>fix</i>, direct <i>fix</i>, rest of route unchanged." The aircraft goes direct
                     to each fix in turn and then on along its route. The last fix must be in its flight plan; the
                     others need not be. More than two fixes may be given, and <code>LD</code> or <code>RD</code>
-                    may start it to force the turn.</td>
+                    may start it to force the turn. A pilot given three fixes or more without <code>RTC</code>
+                    first asks for the routing again, and copies it then.</td>
                     <td><code>DLEMNZ..WAVEY</code></td>
                   </tr>
                   <tr>
@@ -1549,6 +1550,12 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <td><code>ROGER</code></td>
                   </tr>
                   <tr>
+                    <td><code>RTC</code></td>
+                    <td>"I have an amendment to your route, advise ready to copy." The pilot says "ready to copy" a
+                    few seconds later. After "say again" the pilot is ready to copy too.</td>
+                    <td><code>RTC</code></td>
+                  </tr>
+                  <tr>
                     <td><code>SAC</code></td>
                     <td>"Say aircraft type." The pilot says what type of aircraft they are flying.</td>
                     <td><code>SAC</code></td>
@@ -2343,6 +2350,12 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <i>Expect higher in (N) miles</i> / <i>Expect lower in (N) minutes</i> /
                     <i>I'll have higher for you in (N) miles</i> / <i>Will give you lower in (N) minutes</i>.
                     The pilot replies "roger" if nothing else was said.
+                  </td>
+                </tr>
+                <tr><td>Advise Ready to Copy</td>
+                  <td>
+                    <i>I have an amendment to your route, advise ready to copy</i> /
+                    <i>I have a reroute for you</i> / <i>Advise when ready to copy</i>
                   </td>
                 </tr>
                 <tr><td>Are You With Me?</td>

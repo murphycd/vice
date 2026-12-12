@@ -230,6 +230,7 @@ const (
 	SayAgainFix
 	SayAgainAirway
 	SayAgainTime
+	SayAgainRoute
 )
 
 // SayAgainIntent represents a pilot requesting the controller repeat part of a clearance.
@@ -262,6 +263,8 @@ func (s SayAgainIntent) Render(rt *RadioTransmission, r *rand.Rand) {
 		rt.Add("[say again on that airway|what airway was that again|sorry, you got blocked on the airway|missed the airway, say again]")
 	case SayAgainTime:
 		rt.Add("[say again on that time|what was that time again|sorry, you got blocked on the time|missed the time, say again]")
+	case SayAgainRoute:
+		rt.Add("[say again the routing|we weren't ready to copy, say again the routing|ready to copy now, say again the route]")
 	}
 }
 
