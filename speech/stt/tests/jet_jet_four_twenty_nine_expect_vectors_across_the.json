@@ -15,8 +15,8 @@
   "audio_duration_ms": 4168,
   "processor": "GPU: NVIDIA GeForce RTX 3090 (24322MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "EJA429",
+  "command": "HEARD",
   "reason": "vectors across the final approach course is informational",
   "stt_aircraft": {
     "Career Track four 49": {

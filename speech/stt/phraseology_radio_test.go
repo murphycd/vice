@@ -202,7 +202,7 @@ func TestHandoffCommands(t *testing.T) {
 			aircraft: map[string]Aircraft{
 				"Delta 500": {Callsign: "DAL500", State: "overflight", TrackedByUser: true},
 			},
-			expected: "",
+			expected: "DAL500 HEARD",
 		},
 		{
 			name:       "cleared for the approach and not handed off",
@@ -226,7 +226,7 @@ func TestHandoffCommands(t *testing.T) {
 			aircraft: map[string]Aircraft{
 				"Delta 500": {Callsign: "DAL500", State: "overflight", TrackedByUser: true},
 			},
-			expected: "",
+			expected: "DAL500 HEARD",
 		},
 		{
 			name:       "facility and greeting",
@@ -234,7 +234,7 @@ func TestHandoffCommands(t *testing.T) {
 			aircraft: map[string]Aircraft{
 				"Delta 500": {Callsign: "DAL500", State: "overflight"},
 			},
-			expected: "",
+			expected: "DAL500 HEARD",
 		},
 	}
 
@@ -486,7 +486,7 @@ func TestInquiriesAndInformation(t *testing.T) {
 		{"runway transition with an exception", "American 870 descend via the camrn four arrival runway two two left transition except maintain one zero thousand",
 			"AAL870 DVS/A100/R22L"},
 		{"landing direction without a descend via", "American 870 descend and maintain one zero thousand kennedy landing south", "AAL870 D100"},
-		{"landing direction alone", "American 870 landing north", ""},
+		{"landing direction alone", "American 870 landing north", "AAL870 HEARD"},
 		{"traffic no factor", "American 870 traffic no factor", "AAL870 TRAFFIC/NOMORE"},
 		{"traffic no factor before an instruction", "American 870 traffic no factor descend and maintain four thousand", "AAL870 TRAFFIC/NOMORE D40"},
 		{"traffic no longer observed", "American 870 traffic no longer observed", "AAL870 TRAFFIC/NOMORE"},
@@ -494,7 +494,7 @@ func TestInquiriesAndInformation(t *testing.T) {
 		// it stands for: a descent from 11,000 to 12,000 fails its check.
 		{"say again after then", "American 870 reduce speed to two one zero then descend and maintain one two thousand",
 			"AAL870 S210 SAYAGAIN/ALTITUDE"},
-		{"garbled no factor", "American 870 you'll be climbing above that traffic there'll be no vector", ""},
+		{"garbled no factor", "American 870 you'll be climbing above that traffic there'll be no vector", "AAL870 HEARD"},
 		{"clock traffic no longer observed", "American 870 two o'clock traffic no longer observed", "AAL870 TRAFFIC/NOMORE"},
 		{"in sight follow-up", "American 870 do you have it in sight", "AAL870 TRAFFIC"},
 		{"in sight follow-up without do you", "American 870 have him in sight", "AAL870 TRAFFIC"},
@@ -886,6 +886,39 @@ func TestAlertImmediately(t *testing.T) {
 }
 
 // Test position identification detection
+// TestHeard tests that a transmission that asks nothing of the pilot
+// reaches them, silently, only when the decoder is sure whom it was for:
+// it answers a call the pilot made.
+func TestHeard(t *testing.T) {
+	aircraft := map[string]Aircraft{
+		"Delta 88":  {Callsign: "DAL88", Altitude: 11000, State: "arrival"},
+		"Delta 188": {Callsign: "DAL188", Altitude: 12000, State: "arrival"},
+	}
+	tests := []struct {
+		name       string
+		transcript string
+		expected   string
+	}{
+		{"roger", "Delta 88 roger", "DAL88 HEARD"},
+		{"radar contact", "Delta 88 Cleveland Center radar contact", "DAL88 HEARD"},
+		{"altimeter", "Delta 88 Detroit altimeter two niner niner two", "DAL88 HEARD"},
+		{"standby", "Delta 88 standby", "DAL88 HEARD"},
+		{"roger before an instruction", "Delta 88 roger descend and maintain one zero thousand", "DAL88 D100"},
+		{"disregard", "Delta 88 disregard", ""},
+		{"stand by", "Delta 88 stand by", "DAL88 HEARD"},
+		{"callsign in doubt", "and then uh Delta 88 roger", ""},
+	}
+
+	provider := NewTranscriber(nil)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if result, _ := provider.DecodeTranscript(aircraft, tt.transcript, ""); result != tt.expected {
+				t.Errorf("%q: got %q, want %q", tt.transcript, result, tt.expected)
+			}
+		})
+	}
+}
+
 func TestPositionIdentification(t *testing.T) {
 	tests := []struct {
 		name             string
@@ -902,7 +935,7 @@ func TestPositionIdentification(t *testing.T) {
 				"Encore 208": {Callsign: "WEN208", State: "departure"},
 			},
 			radioName:        "New York Departure",
-			expected:         "",
+			expected:         "WEN208 HEARD",
 			expectPositionID: true,
 		},
 		{
@@ -912,7 +945,7 @@ func TestPositionIdentification(t *testing.T) {
 				"Encore 208": {Callsign: "WEN208", State: "departure"},
 			},
 			radioName:        "New York Departure",
-			expected:         "",
+			expected:         "WEN208 HEARD",
 			expectPositionID: true,
 		},
 		{
@@ -922,7 +955,7 @@ func TestPositionIdentification(t *testing.T) {
 				"Delta 100": {Callsign: "DAL100", State: "departure"},
 			},
 			radioName:        "New York Departure",
-			expected:         "",
+			expected:         "DAL100 HEARD",
 			expectPositionID: true,
 		},
 		{
@@ -932,7 +965,7 @@ func TestPositionIdentification(t *testing.T) {
 				"American 5936": {Callsign: "AAL5936", State: "departure"},
 			},
 			radioName:        "New York Departure",
-			expected:         "",
+			expected:         "AAL5936 HEARD",
 			expectPositionID: true,
 		},
 		{
@@ -952,7 +985,7 @@ func TestPositionIdentification(t *testing.T) {
 				"Encore 208": {Callsign: "WEN208", State: "departure"},
 			},
 			radioName:        "", // No radio name - still detect position ID
-			expected:         "",
+			expected:         "WEN208 HEARD",
 			expectPositionID: true,
 		},
 		{
@@ -982,7 +1015,7 @@ func TestPositionIdentification(t *testing.T) {
 				"Delta 88": {Callsign: "DAL88", Altitude: 3000, State: "departure"},
 			},
 			radioName: "New York Departure",
-			expected:  "",
+			expected:  "DAL88 HEARD",
 		},
 		{
 			name:       "roger followed by command",

@@ -1,7 +1,7 @@
 {
   "transcript": "Delta Forty Three standby for the approach",
-  "callsign": "",
-  "command": "",
+  "callsign": "DAL43",
+  "command": "HEARD",
   "stt_aircraft": {
     "Delta 43": {
       "Callsign": "DAL43",

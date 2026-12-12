@@ -15,8 +15,8 @@
   "audio_duration_ms": 3912,
   "processor": "GPU: AMD Radeon RX 9070 XT (16304MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "NTW716",
+  "command": "HEARD",
   "reason": "position identification alone needs no action",
   "stt_aircraft": {
     "Allegiant 27 22": {

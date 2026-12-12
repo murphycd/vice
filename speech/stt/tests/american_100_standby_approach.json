@@ -1,7 +1,7 @@
 {
   "transcript": "American 100 standby approach",
-  "callsign": "",
-  "command": "",
+  "callsign": "AAL100",
+  "command": "HEARD",
   "stt_aircraft": {
     "American 100": {
       "Callsign": "AAL100",

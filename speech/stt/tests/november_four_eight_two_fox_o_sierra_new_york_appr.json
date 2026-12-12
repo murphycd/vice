@@ -14,8 +14,8 @@
   "audio_duration_ms": 4040,
   "processor": "GPU: AMD Radeon RX 5700 XT (8176MB)",
   "whisper_model": "ggml-small.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "N482FS",
+  "command": "HEARD",
   "stt_aircraft": {
     "E-R-J one thirty-five two foxtrot sierra": {
       "Callsign": "N482FS",

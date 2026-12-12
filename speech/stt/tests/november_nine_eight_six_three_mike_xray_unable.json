@@ -14,8 +14,8 @@
   "audio_duration_ms": 3528,
   "processor": "GPU: NVIDIA GeForce RTX 4080 (16264MB)",
   "whisper_model": "ggml-medium.en-jlvatc-q5_0.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "N963MX",
+  "command": "HEARD",
   "stt_aircraft": {
     "king air three fifty three november echo": {
       "Callsign": "N273NE/T",

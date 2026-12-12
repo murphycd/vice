@@ -217,6 +217,8 @@ func (p *phraseology) defineDiscourseRules() {
 	// aircraft, not when sending it away.
 	p.remark(kindAcknowledgment, "good morning|afternoon|evening")
 	p.remark(kindAcknowledgment, "welcome [back|aboard]")
+	// The controller's answer to a call they can't take yet.
+	p.remark(kindAcknowledgment, "standby|stand by")
 	p.remark(kindSignOff, "have [a] good|nice|great day|night|evening|one|1")
 	p.remark(kindSignOff, "good day|night")
 	// The controller's own position: "New York departure".

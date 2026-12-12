@@ -14,8 +14,8 @@
   "audio_duration_ms": 6528,
   "processor": "GPU: Apple M4 Pro, 14 CPU / 20 GPU cores, 48GB",
   "whisper_model": "ggml-medium.en.bin",
-  "callsign": "",
-  "command": "",
+  "callsign": "N953MA",
+  "command": "HEARD",
   "stt_aircraft": {
     "American 450": {
       "Callsign": "AAL450",

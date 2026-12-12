@@ -450,6 +450,9 @@ const (
 	// rogerCommand has the pilot acknowledge information that asks nothing
 	// of them; next to an instruction, the readback acknowledges it.
 	rogerCommand = "ROGER"
+	// heardCommand tells the simulator that the controller spoke to the
+	// pilot, who has nothing to say back.
+	heardCommand = "HEARD"
 )
 
 // positionIDWithin is how many words after the callsign the controller's

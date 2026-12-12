@@ -571,7 +571,12 @@ func assemble(c callsignMatch, r instructions, correction bool) string {
 		return ""
 
 	case r.understood && !r.kinds[kindCommand]:
-		// Nothing was asked of the pilot.
+		// Nothing was asked of the pilot. One who is sure they were spoken
+		// to says nothing back, but knows they were heard.
+		heard := ""
+		if c.certain() {
+			heard = callsign + " " + heardCommand
+		}
 		switch {
 		case r.kinds[kindPositionID] && r.kinds[kindSignOff] && handoffAllowed:
 			// The controller named a facility and signed off: a handoff.
@@ -580,7 +585,7 @@ func assemble(c callsignMatch, r instructions, correction bool) string {
 			}
 			return callsign + " FC"
 		case r.kinds[kindAcknowledgment]:
-			return ""
+			return heard
 		case r.kinds[kindPositionID] && c.addressee.aircraft.State == stateVFR:
 			// A VFR pilot addressed with only the facility name is being
 			// invited to make their request.
@@ -589,13 +594,16 @@ func assemble(c callsignMatch, r instructions, correction bool) string {
 			}
 			return callsign + " GA"
 		}
-		return ""
+		return heard
+
+	case r.understood && c.certain():
+		// Words that need no action get no answer: "standby for the
+		// approach".
+		return callsign + " " + heardCommand
 
 	case r.understood || !c.certain():
-		// Words that need no action get no answer: "standby for the
-		// approach". Nor do words that were not understood when the
-		// aircraft is in doubt: answering for the wrong aircraft is worse
-		// than silence.
+		// Nor do words that were not understood when the aircraft is in
+		// doubt: answering for the wrong aircraft is worse than silence.
 		return ""
 	}
 	return callsign + " AGAIN"
