@@ -97,6 +97,15 @@ func (p *phraseology) defineRadioRules() {
 	p.command("[are] [you] with me", withMe("with"))
 	p.command("[are] you up|there", withMe("you"))
 
+	// A controller warns the pilot of a message too long to copy without
+	// writing it down (7110.65 2-4-9): "I have an amendment to your route,
+	// advise ready to copy."
+	readyToCopy := func(captured) string { return "RTC" }
+	p.command("[please] advise [when] [you're|you] [are] ready to copy", readyToCopy)
+	p.command("[are] you ready to copy", readyToCopy)
+	p.command("[i] have [an|a] [amended] amendment|reroute|clearance|routing|message [to|for] [your|you] [route|routing|flight] [plan]",
+		readyToCopy)
+
 	// To an aircraft not cleared for an approach, "go around" acknowledges
 	// the pilot's own.
 	p.command("go around|round", func(c captured) string {

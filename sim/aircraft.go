@@ -134,6 +134,11 @@ type Aircraft struct {
 	// waiting for the controller to say "go ahead".
 	WaitingForGoAhead bool
 
+	// ReadyToCopy is set while the pilot is ready to write down a route
+	// amendment: the controller told them one is coming, or they asked for
+	// one again.
+	ReadyToCopy bool
+
 	EmergencyState *EmergencyState
 
 	LastRadioTransmission Time
