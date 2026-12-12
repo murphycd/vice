@@ -394,9 +394,9 @@ func TestSTARWaypointsFrom(t *testing.T) {
 	}
 }
 
-// TestStarRunwayWaypoints covers which runways a STAR's runway transitions
+// TestSTARRunwayTransition covers which runways a STAR's runway transitions
 // serve: their own, and for one charted for parallel runways, each of them.
-func TestStarRunwayWaypoints(t *testing.T) {
+func TestSTARRunwayTransition(t *testing.T) {
 	route := func(s string) WaypointArray {
 		wps, err := parseWaypoints(s)
 		if err != nil {
@@ -421,7 +421,7 @@ func TestStarRunwayWaypoints(t *testing.T) {
 		{"12", ""},
 		{"4W", ""},
 	} {
-		wps, ok := starRunwayWaypoints(cavlr7, tc.rwy)
+		wps, ok := cavlr7.RunwayTransition(tc.rwy)
 		if got := wps.Encode(); got != tc.want || ok != (tc.want != "") {
 			t.Errorf("runway %s: got %q, %v; want %q", tc.rwy, got, ok, tc.want)
 		}

@@ -231,6 +231,11 @@ type lastSTTCommand struct {
 	// PreTransmissionExpectedDirect is the fix the pilot expected a direct
 	// to before the transmission, which the nav instructions don't hold.
 	PreTransmissionExpectedDirect string
+	// PreTransmissionSTAR and PreTransmissionSTARRunways are the aircraft's
+	// STAR and its runway transitions before the transmission, which a
+	// reroute in it may change.
+	PreTransmissionSTAR        string
+	PreTransmissionSTARRunways map[av.RunwayID]av.WaypointArray
 	// PreTransmission and PostTransmission are the aircraft's Instructions
 	// before and after the transmission. A rollback restores the fields that
 	// differ between them.

@@ -615,6 +615,9 @@ func (nav *Nav) DescendViaSTAR(star string, exceptAlt *float32, transition *Runw
 		return speech.MakeUnableIntent("unable. We're not on a STAR")
 	}
 
+	// The STAR's restrictions answer an altitude the pilot was about to ask
+	// for.
+	nav.Requests.Altitude = false
 	nav.resumeProcedureCourse(simTime, delayReduction)
 	return intent
 }
