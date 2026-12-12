@@ -24,6 +24,9 @@ type ControlCommandsResult struct {
 	ReadbackCallsign   av.ADSBCallsign // Aircraft callsign for the readback
 	DirectFix          string          // The fix of a direct the pilot took, if there was one
 	DirectVia          []string        // The fixes that direct goes through before DirectFix, as in DX..Y
+	// The fix and STAR of an arrival reroute the pilot took, if there was
+	// one. A direct before it in the transmission is moot.
+	RerouteFix, RerouteSTAR string
 }
 
 // RunAircraftControlCommands executes a space-separated string of control commands for an aircraft
@@ -191,10 +194,12 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	}
 	intents = slices.DeleteFunc(intents, func(intent speech.CommandIntent) bool { return intent == nil })
 	var directVia []string
-	var directFix string
+	var directFix, rerouteFix, rerouteSTAR string
 	for _, intent := range intents {
 		if via, fix := clearedDirectFix(intent); fix != "" {
 			directVia, directFix = via, fix
+		} else if n, ok := intent.(speech.NavigationIntent); ok && n.Type == speech.NavDirectSTAR {
+			directVia, directFix, rerouteFix, rerouteSTAR = nil, "", n.Fix, n.Procedure
 		}
 	}
 	var executed []string
@@ -228,6 +233,8 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		ReadbackCallsign:   callsign,
 		DirectFix:          directFix,
 		DirectVia:          directVia,
+		RerouteFix:         rerouteFix,
+		RerouteSTAR:        rerouteSTAR,
 	}
 }
 
