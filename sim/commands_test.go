@@ -12,8 +12,11 @@ import (
 	"time"
 
 	av "github.com/mmp/vice/aviation"
+	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/rand"
 	"github.com/mmp/vice/speech"
+	"github.com/mmp/vice/util"
 )
 
 // TestSayAircraftType checks that a pilot says the type of aircraft they are
@@ -381,5 +384,102 @@ func TestCenterPilotDirects(t *testing.T) {
 				t.Errorf("%s: route is %v, want it to start %v", tc.command, got, tc.route)
 			}
 		})
+	}
+}
+
+// makeRerouteSim returns a center's sim with an aircraft on the TPGUN2 into
+// KDTW, 20nm southeast of WLFMN at FL280, descending via.
+func makeRerouteSim(t *testing.T) (*Sim, *Aircraft) {
+	s, ac := makeFlightPlanDirectSim()
+	s.State.Facility = "ZOB"
+	ac.FlightRules = av.FlightRulesIFR
+	kdtw := db.DB.Airports["KDTW"]
+	ac.ArrivalAirport, ac.FlightPlan.ArrivalAirport, ac.STAR = "KDTW", "KDTW", "TPGUN2"
+	fs := &ac.Nav.FlightState
+	fs.ArrivalAirport = av.Waypoint{Fix: "KDTW", Location: kdtw.Location}
+	fs.NmPerLongitude = math.NMPerLongitudeAt(kdtw.Location)
+	s.State.NmPerLongitude = fs.NmPerLongitude
+
+	var e util.ErrorLogger
+	route := kdtw.STARs["TPGUN2"].RouteFrom("WLFMN").InitializeLocations(db.Lookups{}, fs.NmPerLongitude,
+		fs.MagneticVariation, false, &e)
+	if e.HaveErrors() || len(route) < 3 {
+		t.Fatalf("TPGUN2 from WLFMN: %v %s", route, e.String())
+	}
+	for i := range route {
+		route[i].SetOnSTAR(true)
+	}
+	ac.Nav.Waypoints = append(route, fs.ArrivalAirport)
+	fs.Position = math.Offset2LL(route[0].Location, 135, 20)
+	fs.Altitude = 28000
+	ac.ERAMRoute = makeERAMRoute(ac.Nav.Waypoints)
+	return s, ac
+}
+
+// "Cleared to Detroit Metro airport via direct SAYCH, FERRL2 arrival", typed
+// DSAYCH.FERRL2, sends an aircraft on the TPGUN2 direct to SAYCH, which is off
+// its route, and on along the FERRL2, which is now its arrival. The fix has to
+// be on the arrival, and the arrival one into the aircraft's destination.
+// Undoing the transmission puts back the TPGUN2. Descend via in the same
+// transmission is via the FERRL2, whichever comes first.
+func TestDirectSTARCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		command string
+		unable  bool
+		route   []string // how the route starts after the command; nil if unchanged
+		star    string
+	}{
+		{"reroute", "DSAYCH.FERRL2", false, []string{"SAYCH", "NUTTZ", "WNGNT", "FERRL"}, "FERRL2"},
+		{"not on the arrival", "DSAYCH.TPGUN2", true, nil, "TPGUN2"},
+		{"no such arrival", "DSAYCH.CAMRN5", true, nil, "TPGUN2"},
+		{"no number", "DSAYCH.FERRL", true, nil, "TPGUN2"},
+		{"direct alone", "DSAYCH", true, nil, "TPGUN2"},
+		{"rolled back", "DSAYCH.FERRL2; ROLLBACK", false, nil, "TPGUN2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeRerouteSim(t)
+			unchanged := routeFixes(ac)
+			var res ControlCommandsResult
+			for _, cmd := range strings.Split(tc.command, "; ") {
+				if res = s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, cmd, 0, 0, ""); res.Error != nil {
+					t.Fatalf("%s: %v", cmd, res.Error)
+				}
+			}
+			if unable := strings.Contains(strings.ToLower(res.ReadbackSpokenText), "unable"); unable != tc.unable {
+				t.Errorf("readback %q, unable %v, want %v", res.ReadbackSpokenText, unable, tc.unable)
+			}
+			got := routeFixes(ac)
+			if tc.route == nil && !slices.Equal(got, unchanged) {
+				t.Errorf("route is %v, want it unchanged", got)
+			} else if tc.route != nil && (len(got) < len(tc.route) || !slices.Equal(got[:len(tc.route)], tc.route) ||
+				got[len(got)-1] != "KDTW") {
+				t.Errorf("route is %v, want it to start %v and end at KDTW", got, tc.route)
+			}
+			if ac.STAR != tc.star {
+				t.Errorf("STAR is %s, want %s", ac.STAR, tc.star)
+			}
+		})
+	}
+
+	// With the altitude restrictions restated, the pilot descends via the
+	// new STAR.
+	for _, cmds := range []string{"DSAYCH.FERRL2 DVS", "DVS DSAYCH.FERRL2"} {
+		s, ac := makeRerouteSim(t)
+		res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, cmds, 0, 0, "")
+		if readback := strings.ToLower(res.ReadbackSpokenText); res.Error != nil || strings.Contains(readback, "unable") ||
+			strings.Contains(readback, "top gun") || ac.Nav.Altitude.Assigned != nil {
+			t.Errorf("%s: %v, readback %q, assigned altitude %v; want descending via the FERRL2",
+				cmds, res.Error, res.ReadbackSpokenText, ac.Nav.Altitude.Assigned)
+		}
+		if got := routeFixes(ac); len(got) < 2 || got[0] != "SAYCH" || got[len(got)-1] != "KDTW" {
+			t.Errorf("%s: route is %v, want SAYCH and on to KDTW", cmds, got)
+		}
+	}
+
+	s, ac := makeRerouteSim(t)
+	res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "DSAYCH.FERRL", 0, 0, "")
+	if strings.Contains(strings.ToLower(res.ReadbackSpokenText), "zero") {
+		t.Errorf("DSAYCH.FERRL: readback %q names an arrival FERRL0", res.ReadbackSpokenText)
 	}
 }

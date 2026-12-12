@@ -336,32 +336,38 @@ func (ar *Arrival) approachRoute(icao ICAOAirportCode, appr *Approach) WaypointA
 	return wps
 }
 
-// starWaypointsFrom returns a copy of the first of the STAR's routes that
-// passes over fix, starting there. The transitions in come first, ahead of
-// the common route, since where a transition joins it the transition's record
-// for the fix carries the restrictions for arriving there. An arrival may
-// also start on one of the runway transitions off the end, as a scenario's
-// finals do.
+// starWaypointsFrom returns the STAR's route from an arrival's spawn point,
+// fix, which must be followed by another waypoint for the aircraft to
+// navigate.
 func starWaypointsFrom(star STAR, fix string, e *util.ErrorLogger) WaypointArray {
+	wps := star.RouteFrom(fix)
+	if len(wps) == 1 {
+		e.ErrorString("Only have one waypoint on STAR: %q. 2 or more are necessary for navigation", fix)
+	}
+	return wps
+}
+
+// RouteFrom returns a copy of the first of the STAR's routes that passes over
+// fix, starting there, or nil if none does. The transitions in come first,
+// ahead of the common route, since where a transition joins it the
+// transition's record for the fix carries the restrictions for arriving
+// there. An arrival may also start on one of the runway transitions off the
+// end, as a scenario's finals do.
+func (star STAR) RouteFrom(fix string) WaypointArray {
 	routes := slices.Collect(util.SortedMapValues(star.Transitions))
 	routes = append(routes, star.Common)
 	routes = append(routes, slices.Collect(util.SortedMapValues(star.RunwayWaypoints))...)
 	for _, wps := range routes {
-		idx := slices.IndexFunc(wps, func(w Waypoint) bool { return w.Fix == fix })
-		if idx == -1 {
-			continue
+		if idx := slices.IndexFunc(wps, func(w Waypoint) bool { return w.Fix == fix }); idx != -1 {
+			return wps[idx:].Clone()
 		}
-		if idx == len(wps)-1 {
-			e.ErrorString("Only have one waypoint on STAR: %q. 2 or more are necessary for navigation", fix)
-		}
-		return wps[idx:].Clone()
 	}
 	return nil
 }
 
-// starRunwayWaypoints returns a copy of the STAR's transition to the runway.
+// RunwayTransition returns a copy of the STAR's transition to the runway.
 // One charted for both parallels, "16B", serves each of them.
-func starRunwayWaypoints(star STAR, rwy string) (WaypointArray, bool) {
+func (star STAR) RunwayTransition(rwy string) (WaypointArray, bool) {
 	if wps, ok := star.RunwayWaypoints[rwy]; ok {
 		return wps.Clone(), true
 	}
@@ -399,7 +405,7 @@ func (ar *Arrival) takeSTARWaypoints(db Database, spawnPoint string, e *util.Err
 		}
 
 		for _, rwy := range db.AirportRunways(icao) {
-			wps, ok := starRunwayWaypoints(star, rwy.Id)
+			wps, ok := star.RunwayTransition(rwy.Id)
 			if !ok {
 				continue
 			}

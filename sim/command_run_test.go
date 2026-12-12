@@ -105,7 +105,8 @@ func TestAdvisoriesNeedPilotOnFrequency(t *testing.T) {
 }
 
 // TestExecutionOrder checks that an altitude given after an approach
-// clearance in the same transmission runs before the clearance.
+// clearance in the same transmission runs before the clearance, and a
+// reroute onto a STAR after a descend via before the descend via.
 func TestExecutionOrder(t *testing.T) {
 	s := NewTestSim(log.New(true, "error", t.TempDir()))
 	s.State.Controllers = map[ControlPosition]*av.Controller{"2B": {}}
@@ -125,6 +126,11 @@ func TestExecutionOrder(t *testing.T) {
 		{"CAC C40", []int{0, 1}, false},
 		{"AMATTY/CI22L A30", []int{0, 1}, false},
 		{"CMATTY/A30 A40", []int{0, 1}, false},
+		{"DVS DSAYCH.FERRL2", []int{1, 0}, false},
+		{"DSAYCH.FERRL2 DVS", []int{0, 1}, false},
+		{"S250 DVS/A110 DMAVVV DSAYCH.FERRL2", []int{0, 3, 1, 2}, false},
+		{"DVS DLEMNZ..WAVEY", []int{0, 1}, false},
+		{"DVS CI22L DSAYCH.FERRL2 A30", []int{2, 0, 3, 1}, true},
 	}
 	for _, tc := range tests {
 		got, clearance := s.executionOrder(strings.Fields(tc.commands))

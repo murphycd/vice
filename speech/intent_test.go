@@ -664,3 +664,15 @@ func TestDirectFixesReadback(t *testing.T) {
 		}
 	}
 }
+
+// The readback of "cleared to (destination) airport via direct (fix), (STAR)
+// arrival".
+func TestDirectSTARReadback(t *testing.T) {
+	intent := NavigationIntent{Type: NavDirectSTAR, Fix: "ALPHA", Procedure: "FERRL2", Airport: "KDTW"}
+	for seed := range uint64(4) {
+		got := renderIntentsForTest(t, []CommandIntent{intent}, seed)
+		if !strings.HasPrefix(got, "cleared to kdtw via direct alpha, ") || !strings.HasSuffix(got, "ferrl2 arrival") {
+			t.Errorf("seed %d: readback %q, want cleared to kdtw via direct alpha, ferrl2 arrival", seed, got)
+		}
+	}
+}
