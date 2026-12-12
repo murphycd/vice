@@ -25,6 +25,7 @@ type Aircraft struct {
 	Callsign                  string
 	LastAddressed             bool                         `json:",omitempty"` // Most recent recipient on the user's TCW frequency
 	LastHeard                 bool                         `json:",omitempty"` // The pilot the user heard transmit last
+	RepeatsUnansweredCalls    bool                         `json:",omitempty"` // The pilot calls again if not answered (LaunchConfig.RepeatUnansweredCalls)
 	AircraftType              string                       `json:",omitempty"` // Aircraft type code (e.g., "C172", "BE36")
 	Fixes                     map[string]string            `json:",omitempty"` // spoken name -> fix ID
 	CandidateApproaches       map[string]string            `json:",omitempty"` // canonical name ("RNAV Z Runway 28R") -> approach ID
@@ -169,6 +170,7 @@ func (t *Transcriber) BuildAircraftContext(
 			FieldInSight:            ac.FieldInSight,
 			ReportingPointInSight:   ac.ReportingPointInSight,
 			RequestedVisualApproach: ac.RequestedVisualApproach,
+			RepeatsUnansweredCalls:  state.LaunchConfig.RepeatUnansweredCalls,
 			// Only a flight that took off in the sim has a SID, and it
 			// keeps it while it climbs, even once it expects an approach.
 			SID:  ac.SID,
