@@ -6,10 +6,13 @@ package scenario
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
 	"github.com/mmp/vice/math"
+	"github.com/mmp/vice/util"
 )
 
 // A misspelled fix is offered the similarly-spelled ones near the facility, not
@@ -52,5 +55,36 @@ func TestLocateFRDFromRedefinedFix(t *testing.T) {
 		t.Error("BRITT090020 doesn't locate")
 	} else if d := math.NMDistance2LL(britt, p); math.Abs(d-20) > 0.2 {
 		t.Errorf("BRITT090020 is %.1fnm from the group's BRITT", d)
+	}
+}
+
+// The "reroute_fixes" are upper-cased, and one that can't be located or isn't
+// on a STAR into one of the group's airports is an error.
+func TestCheckRerouteFixes(t *testing.T) {
+	oldDB := db.DB
+	db.DB = &db.StaticDatabase{
+		Fixes: map[string]db.Fix{
+			"SAYCH": {Id: "SAYCH", Location: math.Point2LL{-82.65, 41.94}},
+			"DPK":   {Id: "DPK", Location: math.Point2LL{-73.30, 40.79}},
+		},
+		Airports: map[av.ICAOAirportCode]db.Airport{
+			"KDTW": {STARs: map[string]av.STAR{"FERRL2": {Common: av.WaypointArray{{Fix: "SAYCH"}, {Fix: "FERRL"}}}}},
+		},
+	}
+	t.Cleanup(func() { db.DB = oldDB })
+
+	sg := &Group{
+		Airports:     map[av.ICAOAirportCode]*av.Airport{"KDTW": {}},
+		RerouteFixes: []string{"saych", "SAYCH", "NUTTZ", "DPK"},
+	}
+	var e util.ErrorLogger
+	sg.checkRerouteFixes(&e)
+	if !slices.Equal(sg.RerouteFixes, []string{"SAYCH", "SAYCH", "NUTTZ", "DPK"}) {
+		t.Errorf("reroute fixes are %v, want them upper-cased", sg.RerouteFixes)
+	}
+	errs := e.String()
+	if !strings.Contains(errs, `"NUTTZ": unknown fix`) || !strings.Contains(errs, `"DPK": not on a STAR`) ||
+		strings.Contains(errs, "SAYCH") {
+		t.Errorf("errors %q, want NUTTZ unknown and DPK on no STAR", errs)
 	}
 }

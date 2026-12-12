@@ -361,3 +361,34 @@ func TestLikelyFix(t *testing.T) {
 		}
 	}
 }
+
+// The STARs into the aircraft's destination are read by their names as
+// spoken. Most are named for a fix, so the words have to sound much like the
+// whole name and end in its number or come before "arrival", and words right
+// after "direct" are a fix. "Top gun two" is KDTW's TPGUN2, so "gun two" is no
+// STAR, nor is "two".
+func TestReadArrivalSTAR(t *testing.T) {
+	ac := rerouteAircraft()["Delta 1617"]
+	for _, tc := range []struct {
+		words string
+		pos   int
+		want  string
+	}{
+		{"feral two", 0, "FERRL2"},
+		{"top gun two", 0, "TPGUN2"},
+		{"top gun arrival", 0, "TPGUN2"},
+		{"top gun", 0, ""},
+		{"direct top gun two", 1, ""},
+		{"gun two", 0, ""},
+		{"two", 0, ""},
+	} {
+		d := newDecoding(thePhraseology(), tokenize(tc.words), &ac)
+		var got string
+		for _, m := range d.readArrivalSTAR(tc.pos) {
+			got = m.values[0].(string)
+		}
+		if got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.words, got, tc.want)
+		}
+	}
+}

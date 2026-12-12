@@ -222,6 +222,10 @@ type lastSTTCommand struct {
 	ReportedATIS       string
 	ConditionalContact *ConditionalContact
 	WentAround         bool
+	// STAR and STARRunwayWaypoints are the aircraft's STAR, which a reroute
+	// in the transmission may change.
+	STAR                string
+	STARRunwayWaypoints map[string]av.WaypointArray
 	// LeavingFrequency is the pilot's pending departure from the frequency
 	// after "radar service terminated", if any.
 	LeavingFrequency *FutureFrequencyChange
@@ -229,9 +233,9 @@ type lastSTTCommand struct {
 	// were when the snapshot was taken; undoing it rolls back all that follow.
 	Transmissions int
 	// ERAMRoute and FlightPlanRoute are ERAM's route and the flight plan's
-	// route from before a direct in the transmission amended them, if one
-	// did, and AmendedFlightPlanRoute the flight plan's route after.
-	// ERAMRouteTime is when ERAMRoute was saved.
+	// route from before a direct or reroute in the transmission first
+	// amended them, if one did, and AmendedFlightPlanRoute the flight plan's
+	// route after the last. ERAMRouteTime is when ERAMRoute was saved.
 	ERAMRoute              *ERAMRoute
 	ERAMRouteTime          Time
 	FlightPlanRoute        string
@@ -253,6 +257,7 @@ type NewSimConfiguration struct {
 	LaunchConfig       LaunchConfig
 	Fixes              map[string]math.Point2LL
 	VFRReportingPoints []av.VFRReportingPoint
+	RerouteFixes       []string
 
 	ControlPositions        map[TCP]*av.Controller
 	ControllerAirspace      map[TCP][]string

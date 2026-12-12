@@ -5,6 +5,7 @@
 package stt
 
 import (
+	"maps"
 	"testing"
 )
 
@@ -210,6 +211,25 @@ func TestHeadingVsDegreesDisambiguation(t *testing.T) {
 	}
 }
 
+// rerouteAircraft returns the context of an aircraft on the TPGUN2 into
+// KDTW, in a scenario whose reroute fixes include SAYCH, which is on the
+// FERRL2. It's close enough to KDTW to have the airport among its fixes.
+func rerouteAircraft() map[string]Aircraft {
+	fixes := map[string]string{"wolfman": "WLFMN", "top gun": "TPGUN"}
+	maps.Copy(fixes, spokenFixes([]string{"KDTW"}))
+	return map[string]Aircraft{
+		"Delta 1617": {
+			Callsign:       "DAL1617",
+			Altitude:       28000,
+			State:          "arrival",
+			STAR:           "TPGUN2",
+			ArrivalAirport: "KDTW",
+			Fixes:          fixes,
+			RerouteFixes:   map[string]string{"saych": "SAYCH"},
+		},
+	}
+}
+
 func TestNavigationCommands(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -269,6 +289,102 @@ func TestNavigationCommands(t *testing.T) {
 				},
 			},
 			expected: "UAL300 DJENNY..MERIT",
+		},
+		{
+			name:       "reroute onto a STAR",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Saych, Feral two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DSAYCH.FERRL2",
+		},
+		{
+			// The altitude restrictions restated with the new route
+			name: "reroute and descend via",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Saych, Feral two arrival, " +
+				"descend via the Feral two arrival",
+			aircraft: rerouteAircraft(),
+			expected: "DAL1617 DSAYCH.FERRL2 DVS",
+		},
+		{
+			name:       "reroute to an airport not understood",
+			transcript: "Delta 1617 cleared to the Flarbo airport via direct Saych, the Feral two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DSAYCH.FERRL2",
+		},
+		{
+			name:       "reroute with the fix spelled",
+			transcript: "Delta 1617 cleared to Metro via direct Saych, sierra alpha yankee charlie hotel, Feral two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DSAYCH.FERRL2",
+		},
+		{
+			name:       "reroute via a fix on the route",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Wolfman, Feral two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DWLFMN.FERRL2",
+		},
+		{
+			// Not a direct to the airport
+			name:       "reroute with the arrival not understood",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Saych, Flarbo two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 SAYAGAIN/ARRIVAL",
+		},
+		{
+			name:       "reroute with no arrival",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Saych",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 SAYAGAIN/ARRIVAL",
+		},
+		{
+			name:       "reroute with the fix not understood",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Blorp, Feral two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 SAYAGAIN/FIX",
+		},
+		{
+			name:       "reroute with the arrival misheard",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Saych, Gun two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 SAYAGAIN/ARRIVAL",
+		},
+		{
+			name:       "reroute with no fix",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via the Feral two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 SAYAGAIN/FIX",
+		},
+		{
+			// Most STARs are named for a fix: TPGUN2 for TPGUN.
+			name:       "cleared to the airport via two directs",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Wolfman direct Top Gun",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DWLFMN..TPGUN",
+		},
+		{
+			name:       "cleared to the airport via direct, then as filed",
+			transcript: "Delta 1617 cleared to Detroit Metro airport via direct Top Gun, then as filed",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DTPGUN",
+		},
+		{
+			name:       "cleared to the airport, then descend via",
+			transcript: "Delta 1617 cleared to Detroit Metro, descend via the Top Gun two arrival",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 DKDTW DVS",
+		},
+		{
+			name:       "departure cleared via direct, then as filed",
+			transcript: "Delta 1617 cleared to Cleveland Hopkins airport via direct Howe, then as filed",
+			aircraft: map[string]Aircraft{"Delta 1617": {Callsign: "DAL1617", Altitude: 9000, State: "departure",
+				DepartureAirport: "KDTW", ArrivalAirport: "KCLE", Fixes: map[string]string{"howe": "HHOWE"}}},
+			expected: "DAL1617 DHHOWE",
+		},
+		{
+			// A reroute fix is heard only in a reroute.
+			name:       "direct a reroute fix",
+			transcript: "Delta 1617 proceed direct Saych",
+			aircraft:   rerouteAircraft(),
+			expected:   "DAL1617 SAYAGAIN/FIX",
 		},
 		{
 			name:       "direct fix",

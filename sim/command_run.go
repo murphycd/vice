@@ -20,6 +20,9 @@ type ControlCommandsResult struct {
 	ReadbackSpokenText string          // Spoken text for TTS synthesis (if readback was generated)
 	ReadbackCallsign   av.ADSBCallsign // Aircraft callsign for the readback
 	DirectFix          string          // The fix of a direct the pilot took, if there was one
+	// The fix and STAR of an arrival reroute the pilot took, if there was
+	// one. A direct before it in the transmission is moot.
+	RerouteFix, RerouteSTAR string
 }
 
 // RunAircraftControlCommands executes a space-separated string of control commands for an aircraft
@@ -128,14 +131,16 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	if recordHistory {
 		if ac, ok := s.Aircraft[callsign]; ok && s.TCWCanCommandAircraft(tcw, ac) {
 			s.lastSTTCommands[tcw] = &lastSTTCommand{
-				Callsign:           callsign,
-				NavSnapshot:        ac.Nav.TakeSnapshot(),
-				ExpectedDirectFix:  ac.Nav.ExpectedDirectFix,
-				ReportedATIS:       ac.ReportedATIS,
-				ConditionalContact: ac.ConditionalContact,
-				WentAround:         ac.WentAround,
-				LeavingFrequency:   s.pendingFrequencyExit(callsign),
-				Transmissions:      len(ac.ControlTransmissions),
+				Callsign:            callsign,
+				NavSnapshot:         ac.Nav.TakeSnapshot(),
+				ExpectedDirectFix:   ac.Nav.ExpectedDirectFix,
+				ReportedATIS:        ac.ReportedATIS,
+				ConditionalContact:  ac.ConditionalContact,
+				WentAround:          ac.WentAround,
+				STAR:                ac.STAR,
+				STARRunwayWaypoints: ac.STARRunwayWaypoints,
+				LeavingFrequency:    s.pendingFrequencyExit(callsign),
+				Transmissions:       len(ac.ControlTransmissions),
 			}
 		}
 	}
@@ -182,10 +187,12 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 	intents = slices.DeleteFunc(intents, func(intent speech.CommandIntent) bool { return intent == nil })
-	var directFix string
+	var directFix, rerouteFix, rerouteSTAR string
 	for _, intent := range intents {
 		if fix := clearedDirectFix(intent); fix != "" {
 			directFix = fix
+		} else if n, ok := intent.(speech.NavigationIntent); ok && n.Type == speech.NavDirectSTAR {
+			directFix, rerouteFix, rerouteSTAR = "", n.Fix, n.Procedure
 		}
 	}
 	var executed []string
@@ -213,6 +220,8 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		ReadbackSpokenText: spokenText,
 		ReadbackCallsign:   callsign,
 		DirectFix:          directFix,
+		RerouteFix:         rerouteFix,
+		RerouteSTAR:        rerouteSTAR,
 	}
 }
 
@@ -237,20 +246,36 @@ func clearedDirectFix(intent speech.CommandIntent) string {
 
 // executionOrder returns the indices of a transmission's commands in the
 // order to run them: as spoken, except that an altitude assignment after an
-// approach clearance runs just before the clearance. A pilot takes an
+// approach clearance runs just before the clearance, and a reroute onto a
+// STAR after a descend via just before the descend via. A pilot takes an
 // altitude given in the same transmission as the clearance as one given
-// before it. It also reports whether the transmission has an approach
-// clearance.
+// before it, and descends via the new STAR. It also reports whether the
+// transmission has an approach clearance.
 func (s *Sim) executionOrder(commands []string) (order []int, clearance bool) {
-	at := -1 // where the approach clearance is in order
+	at, dvs := -1, -1 // where the approach clearance and the descend via are in order
+	insert := func(pos, i int) {
+		order = slices.Insert(order, pos, i)
+		if at >= pos {
+			at++
+		}
+		if dvs >= pos {
+			dvs++
+		}
+	}
 	for i, command := range commands {
 		if at >= 0 && isAltitudeAssignment(command) {
-			order = slices.Insert(order, at, i)
-			at++
+			insert(at, i)
+			continue
+		}
+		if dvs >= 0 && isDirectSTAR(command) {
+			insert(dvs, i)
 			continue
 		}
 		if _, _, ok := s.parseApproachClearance(command); ok && at < 0 {
 			at = len(order)
+		}
+		if (command == "DVS" || strings.HasPrefix(command, "DVS/")) && dvs < 0 {
+			dvs = len(order)
 		}
 		order = append(order, i)
 	}
@@ -320,6 +345,7 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 	}
 	ac.ConditionalContact = last.ConditionalContact
 	ac.WentAround = last.WentAround
+	ac.STAR, ac.STARRunwayWaypoints = last.STAR, last.STARRunwayWaypoints
 	// A QU entered since then stays.
 	if last.ERAMRoute != nil && ac.FlightPlan != nil && ac.FlightPlan.Route == last.AmendedFlightPlanRoute {
 		ac.ERAMRoute = *last.ERAMRoute

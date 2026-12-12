@@ -415,6 +415,9 @@ type decoding struct {
 
 	fixes        []name     // the fixes the aircraft can be sent to
 	approachList []approach // the approaches it can be given
+	rerouteFixes []name     // the fixes a reroute can send it direct to
+	destination  []name     // its destination's names
+	arrivalSTARs []name     // the STARs into its destination
 }
 
 type memoKey struct {
@@ -583,12 +586,12 @@ func isDirect(cmd string) bool {
 	return cmd == "SAYAGAIN/FIX"
 }
 
-// isDirectFixes reports whether cmd sends the aircraft direct to several
-// fixes in turn, as "direct X, direct Y, rest of route unchanged" does. It
-// isn't made part of a when-able, at-altitude or hold instruction, which take
-// one fix.
-func isDirectFixes(cmd string) bool {
-	return isDirect(cmd) && strings.Contains(cmd, "..")
+// isRouteDirect reports whether cmd gives the aircraft a route with the
+// direct, as "direct X, direct Y, rest of route unchanged" and a reroute onto
+// a STAR do. It isn't made part of a when-able, at-altitude or hold
+// instruction, which take one fix.
+func isRouteDirect(cmd string) bool {
+	return isDirect(cmd) && strings.Contains(cmd, ".")
 }
 
 // startsAtAltitude reports whether cmd is an instruction that LV and RC
@@ -601,7 +604,7 @@ func startsAtAltitude(cmd string) bool {
 		return true
 	}
 	if isAbsoluteHeading(cmd) || isDirect(cmd) && cmd != "SAYAGAIN/FIX" && !strings.Contains(cmd, "/") &&
-		!isDirectFixes(cmd) {
+		!isRouteDirect(cmd) {
 		return true
 	}
 	if freq, ok := strings.CutPrefix(cmd, "TO/"); ok {
@@ -659,7 +662,7 @@ func compose(cmds []string, ac *Aircraft) []string {
 	// until they can go direct.
 	for i := 0; i+2 < len(cmds); i++ {
 		if isAbsoluteHeading(cmds[i]) && cmds[i+1] == whenAbleMarker && isDirect(cmds[i+2]) && cmds[i+2] != "SAYAGAIN/FIX" &&
-			!isDirectFixes(cmds[i+2]) {
+			!isRouteDirect(cmds[i+2]) {
 			cmds[i] += "/" + cmds[i+2]
 			cmds[i+1], cmds[i+2] = "", ""
 		}
@@ -717,7 +720,7 @@ func compose(cmds []string, ac *Aircraft) []string {
 		cmds[i] = "SAYAGAIN/FIX"
 		for _, prev := range slices.Backward(cmds[:i]) {
 			if fix, ok := strings.CutPrefix(prev, "D"); ok && isDirect(prev) && !strings.Contains(fix, "/") &&
-				!isDirectFixes(prev) {
+				!isRouteDirect(prev) {
 				cmds[i] = "H" + fix + spec
 				break
 			}

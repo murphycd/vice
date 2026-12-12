@@ -46,6 +46,41 @@ func TestBuildAircraftContextReportingPoints(t *testing.T) {
 	}
 }
 
+// An aircraft's context has the scenario's reroute fixes that are on a STAR
+// into its destination: SAYCH and JACCI are on KDTW's FERRL2, DPK on none.
+// One with no destination has neither.
+func TestBuildAircraftContextRerouteFixes(t *testing.T) {
+	state := &sim.UserState{}
+	state.CurrentConsolidation = map[sim.TCW]*sim.TCPConsolidation{"TEST": {PrimaryTCP: "TEST"}}
+	state.RerouteFixes = []string{"SAYCH", "DPK", "JACCI"}
+	state.Tracks = map[av.ADSBCallsign]*sim.Track{
+		"DAL1617": {RadarTrack: av.RadarTrack{ADSBCallsign: "DAL1617"}, ControllerFrequency: "TEST",
+			ArrivalAirport: "KDTW"},
+		"N123AB": {RadarTrack: av.RadarTrack{ADSBCallsign: "N123AB"}, ControllerFrequency: "TEST"},
+	}
+
+	ctx := NewTranscriber(nil).BuildAircraftContext(state, "TEST")
+	seen := make(map[string]bool)
+	for _, ac := range ctx {
+		seen[ac.Callsign] = true
+		switch ac.Callsign {
+		case "DAL1617":
+			if want := spokenFixes([]string{"SAYCH", "JACCI"}); ac.ArrivalAirport != "KDTW" ||
+				!maps.Equal(ac.RerouteFixes, want) {
+				t.Errorf("DAL1617: destination %q, reroute fixes %v; want KDTW, %v", ac.ArrivalAirport,
+					ac.RerouteFixes, want)
+			}
+		case "N123AB":
+			if ac.ArrivalAirport != "" || ac.RerouteFixes != nil {
+				t.Errorf("N123AB: destination %q, reroute fixes %v; want none", ac.ArrivalAirport, ac.RerouteFixes)
+			}
+		}
+	}
+	if !seen["DAL1617"] || !seen["N123AB"] {
+		t.Errorf("context has %v, want DAL1617 and N123AB", seen)
+	}
+}
+
 // TestUpdateSpokenNames checks that a recorded context gets the names that
 // the pronunciation files give its fixes and aircraft types now.
 func TestUpdateSpokenNames(t *testing.T) {
@@ -58,6 +93,7 @@ func TestUpdateSpokenNames(t *testing.T) {
 			Callsign:      "AAL123",
 			Fixes:         map[string]string{"an old name": "MERIT", "an old airport": "KJFK"},
 			ApproachFixes: map[string]map[string]string{"I4L": {"another old name": "ROSLY"}},
+			RerouteFixes:  map[string]string{"an old reroute fix": "SAYCH"},
 		},
 		"november one two three alpha bravo": {Callsign: "N123AB", AircraftType: "C172"},
 		"an old type three alpha bravo": {Callsign: "N123AB/T", AircraftType: "C172", LastAddressed: true,
@@ -71,6 +107,9 @@ func TestUpdateSpokenNames(t *testing.T) {
 	}
 	if want := map[string]string{speech.GetFixTelephony("ROSLY"): "ROSLY"}; !maps.Equal(ac.ApproachFixes["I4L"], want) {
 		t.Errorf("approach fixes %v, want %v", ac.ApproachFixes["I4L"], want)
+	}
+	if want := spokenFixes([]string{"SAYCH"}); !maps.Equal(ac.RerouteFixes, want) {
+		t.Errorf("reroute fixes %v, want %v", ac.RerouteFixes, want)
 	}
 
 	if _, ok := got["an old type three alpha bravo"]; ok {
