@@ -143,6 +143,12 @@ type Aircraft struct {
 	LastInstructionTime      Time
 	LastInstructionFrequency ControlPosition
 
+	// LastAddressedTime and LastAddressedFrequency record when a controller
+	// last spoke to the pilot, whether or not they asked anything of them,
+	// and on which frequency.
+	LastAddressedTime      Time
+	LastAddressedFrequency ControlPosition
+
 	// ControlTransmissions records the transmissions the pilot has
 	// responded to, oldest first.
 	ControlTransmissions []ControlTransmission
