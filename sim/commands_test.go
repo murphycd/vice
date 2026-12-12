@@ -333,7 +333,7 @@ func TestCenterPilotDirects(t *testing.T) {
 		{"expected, rolled back", "ZNY", av.FlightRulesIFR, true, "DDPK; ROLLBACK; DDPK", []string{"DPK", "KJFK"}},
 		{"expect, rolled back", "ZNY", av.FlightRulesIFR, false, "EXPDIRDPK; ROLLBACK; DDPK", nil},
 		{"tied back", "ZNY", av.FlightRulesIFR, false, "DDPK..FOUR", []string{"DPK", "FOUR", "KJFK"}},
-		{"two fixes tied back", "ZNY", av.FlightRulesIFR, false, "DDPK..TWO..FOUR", []string{"DPK", "TWO", "FOUR", "KJFK"}},
+		{"two fixes tied back", "ZNY", av.FlightRulesIFR, false, "RTC; DDPK..TWO..FOUR", []string{"DPK", "TWO", "FOUR", "KJFK"}},
 		{"not tied back", "ZNY", av.FlightRulesIFR, false, "DDPK..ZZZZZ", nil},
 		{"VFR", "ZNY", av.FlightRulesVFR, false, "DDPK", []string{"DPK", "KJFK"}},
 		{"TRACON", "N90", av.FlightRulesIFR, false, "DDPK", []string{"DPK", "KJFK"}},
@@ -379,6 +379,107 @@ func TestCenterPilotDirects(t *testing.T) {
 			}
 			if got := routeFixes(ac); len(got) < len(tc.route) || !slices.Equal(got[:len(tc.route)], tc.route) {
 				t.Errorf("%s: route is %v, want it to start %v", tc.command, got, tc.route)
+			}
+		})
+	}
+}
+
+// A pilot copies a route amendment of one or two fixes given cold, but asks
+// for one of three or more again unless the controller first said it was
+// coming; asking for it, or for any transmission again, readies them for
+// it. After "advise ready to copy", the pilot says "ready to copy" a few
+// seconds later unless the amendment came first.
+func TestLongRouteAmendment(t *testing.T) {
+	long, longRoute := "DDPK..TWO..FOUR", []string{"DPK", "TWO", "FOUR", "KJFK"}
+	unchanged := []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}
+	for _, tc := range []struct {
+		name    string
+		before  []string // transmissions before the amendment
+		command string
+		route   []string // how the route starts; nil if the pilot asks for it again
+	}{
+		{"cold", nil, long, nil},
+		{"two fixes cold", nil, "DDPK..FOUR", []string{"DPK", "FOUR", "KJFK"}},
+		{"after the heads-up", []string{"RTC"}, long, longRoute},
+		{"after asking for it again", []string{long}, long, longRoute},
+		{"after say again", []string{"AGAIN"}, long, longRoute},
+		{"heads-up undone", []string{"RTC", "ROLLBACK"}, long, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeFlightPlanDirectSim()
+			for _, cmd := range tc.before {
+				if res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, cmd, 0, 0, ""); res.Error != nil {
+					t.Fatalf("%s: %v", cmd, res.Error)
+				}
+			}
+			intent, err := s.runOneControlCommand(E2ETCW(), ac.ADSBCallsign, tc.command, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.route == nil {
+				if sa, ok := intent.(speech.SayAgainIntent); !ok || sa.CommandType != speech.SayAgainRoute {
+					t.Errorf("pilot answered %#v, want say again the routing", intent)
+				}
+				if got := routeFixes(ac); !slices.Equal(got, unchanged) {
+					t.Errorf("route is %v, want it unchanged", got)
+				}
+				if !ac.ReadyToCopy {
+					t.Error("pilot who asked for the route again isn't ready to copy it")
+				}
+				return
+			}
+			if n, ok := intent.(speech.NavigationIntent); !ok || n.Type != speech.NavDirectFixes {
+				t.Errorf("pilot answered %#v, want the readback", intent)
+			}
+			if got := routeFixes(ac); len(got) < len(tc.route) || !slices.Equal(got[:len(tc.route)], tc.route) {
+				t.Errorf("route is %v, want it to start %v", got, tc.route)
+			}
+			if ac.ReadyToCopy {
+				t.Error("pilot still ready to copy after the amendment")
+			}
+		})
+	}
+}
+
+// TestReadyToCopy verifies that a pilot told a route amendment is coming
+// says they're ready to copy 4 to 8 seconds later, unless the amendment or
+// a frequency change came first.
+func TestReadyToCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		spoil  func(*Sim, *Aircraft)
+		called bool
+	}{
+		{"waiting", nil, true},
+		{"amendment first", func(s *Sim, ac *Aircraft) {
+			s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "DDPK..TWO..FOUR", 0, 0, "")
+		}, false},
+		{"another frequency", func(s *Sim, ac *Aircraft) { s.setControllerFrequency(ac, "_OTHER") }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeFlightPlanDirectSim()
+			res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "RTC", 0, 0, "")
+			if res.Error != nil || res.ReadbackSpokenText != "" {
+				t.Fatalf("pilot answered %q (%v), want nothing yet", res.ReadbackSpokenText, res.Error)
+			}
+			if tc.spoil != nil {
+				tc.spoil(s, ac)
+			}
+			var said string
+			for i := range 10 {
+				s.State.SimTime = s.State.SimTime.Add(time.Second)
+				if pt := s.NextPilotTransmission(E2ETCW()); pt != nil {
+					if i < 4 {
+						t.Errorf("called after %d seconds", i+1)
+					}
+					said = strings.ToLower(pt.Written)
+					break
+				}
+			}
+			if called := said != ""; called != tc.called {
+				t.Errorf("pilot said %q, want a call %v", said, tc.called)
+			} else if called && !strings.Contains(said, "ready to copy") && !strings.Contains(said, "go ahead") {
+				t.Errorf("pilot said %q, want ready to copy", said)
 			}
 		})
 	}

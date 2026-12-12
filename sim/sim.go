@@ -222,6 +222,7 @@ type lastSTTCommand struct {
 	ReportedATIS       string
 	ConditionalContact *ConditionalContact
 	WentAround         bool
+	ReadyToCopy        bool
 	// LeavingFrequency is the pilot's pending departure from the frequency
 	// after "radar service terminated", if any.
 	LeavingFrequency *FutureFrequencyChange

@@ -133,6 +133,7 @@ const (
 	PendingTransmissionReportingPointInSight                                           // Delayed reporting point "in sight" after "looking"
 	PendingTransmissionSpontaneousReportingPointInSight                                // Unprompted reporting point "in sight"
 	PendingTransmissionEstablished                                                     // "Established" on the approach, as the controller asked
+	PendingTransmissionReadyToCopy                                                     // "Ready to copy", after the controller said a route amendment is coming
 )
 
 // FutureFrequencyChange represents a pilot switching to a new frequency.
@@ -268,6 +269,10 @@ func (s *Sim) contactApplies(pc PendingContact) bool {
 	case PendingTransmissionEstablished:
 		return ac.Nav.EstablishedOnApproach()
 
+	case PendingTransmissionReadyToCopy:
+		// Moot once the amendment came in.
+		return ac.ReadyToCopy
+
 	case PendingTransmissionSpontaneousReportingPointInSight:
 		return ac.SightedReportingPoint != nil && !ac.Nav.Approach.EffectivelyCleared()
 
@@ -390,9 +395,11 @@ func (s *Sim) setControllerFrequency(ac *Aircraft, pos ControlPosition) {
 		s.clearAircraftSTTCommands(ac.ADSBCallsign)
 		ac.ControllerFrequency = pos
 		// A frequency change the previous controller wanted at a fix or an
-		// altitude, and a report they asked for, are moot.
+		// altitude, a report they asked for, and an amendment they had for
+		// the pilot are moot.
 		ac.ConditionalContact = nil
 		ac.ReportEstablished = false
+		ac.ReadyToCopy = false
 	}
 }
 
@@ -935,6 +942,9 @@ func (s *Sim) contactTransmission(pc PendingContact, ac *Aircraft, r *rand.Rand)
 	case PendingTransmissionEstablished:
 		rt = &speech.RadioTransmission{Type: speech.RadioTransmissionContact}
 		ac.establishedReport().Render(rt, r)
+
+	case PendingTransmissionReadyToCopy:
+		rt = speech.MakeContactTransmission("[ready to copy|go ahead|ready to copy, go ahead]")
 
 	case PendingTransmissionRequestVisual:
 		runway := ""

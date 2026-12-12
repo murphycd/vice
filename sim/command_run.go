@@ -133,6 +133,7 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 				ReportedATIS:       ac.ReportedATIS,
 				ConditionalContact: ac.ConditionalContact,
 				WentAround:         ac.WentAround,
+				ReadyToCopy:        ac.ReadyToCopy,
 				LeavingFrequency:   s.pendingFrequencyExit(callsign),
 				Transmissions:      len(ac.ControlTransmissions),
 			}
@@ -293,6 +294,7 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 	}
 	ac.ConditionalContact = last.ConditionalContact
 	ac.WentAround = last.WentAround
+	ac.ReadyToCopy = last.ReadyToCopy
 	for i := last.Transmissions; i < len(ac.ControlTransmissions); i++ {
 		ac.ControlTransmissions[i].RolledBack = true
 	}

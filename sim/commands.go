@@ -250,12 +250,44 @@ func (s *Sim) DirectFix(tcw TCW, callsign av.ADSBCallsign, fix string, turn av.T
 
 // DirectFixes handles "proceed direct X, direct Y, rest of route unchanged":
 // the aircraft goes direct to each of fixes in turn and then on along its
-// route from the last, which must be on it.
+// route from the last, which must be on it. A pilot not ready to copy a
+// route of longFixRoute fixes or more asks for it again, ready for it then.
 func (s *Sim) DirectFixes(tcw TCW, callsign av.ADSBCallsign, fixes []string, turn av.TurnDirection,
 	delayReduction time.Duration) (speech.CommandIntent, error) {
 	return s.dispatchControlledAircraftCommand(tcw, callsign,
 		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
-			return ac.DirectFixes(fixes, turn, s.State.SimTime, delayReduction)
+			if len(fixes) >= longFixRoute && !ac.ReadyToCopy {
+				ac.ReadyToCopy = true
+				return speech.SayAgainIntent{CommandType: speech.SayAgainRoute}
+			}
+			intent := ac.DirectFixes(fixes, turn, s.State.SimTime, delayReduction)
+			if _, ok := intent.(speech.NavigationIntent); ok {
+				ac.ReadyToCopy = false
+			}
+			return intent
+		})
+}
+
+// longFixRoute is how many fixes make a route amendment too long for a
+// pilot to copy without being told it is coming.
+const longFixRoute = 3
+
+// AdviseReadyToCopy handles "I have an amendment to your route, advise ready
+// to copy": the pilot gets ready to write it down and says so a few seconds
+// later.
+func (s *Sim) AdviseReadyToCopy(tcw TCW, callsign av.ADSBCallsign) (speech.CommandIntent, error) {
+	return s.dispatchControlledAircraftCommand(tcw, callsign,
+		func(tcw TCW, ac *Aircraft) speech.CommandIntent {
+			if !ac.ReadyToCopy {
+				ac.ReadyToCopy = true
+				s.addPendingContact(PendingContact{
+					ADSBCallsign: ac.ADSBCallsign,
+					TCP:          TCP(ac.ControllerFrequency),
+					ReadyTime:    s.State.SimTime.Add(s.Rand.DurationRange(4*time.Second, 8*time.Second)),
+					Type:         PendingTransmissionReadyToCopy,
+				})
+			}
+			return nil
 		})
 }
 
@@ -796,6 +828,10 @@ func (s *Sim) GoAhead(tcw TCW, callsign av.ADSBCallsign) error {
 // SayAgain triggers a pilot saying "say again" in response to an unclear command.
 // Returns the spoken text for TTS synthesis and the callsign to use for voice selection.
 func (s *Sim) SayAgain(tcw TCW, callsign av.ADSBCallsign) (av.ADSBCallsign, string, error) {
+	// The pilot is listening for what the controller says again.
+	if ac, ok := s.Aircraft[callsign]; ok && s.TCWCanCommandAircraft(tcw, ac) {
+		ac.ReadyToCopy = true
+	}
 	tr := speech.MakeReadbackTransmission("say again for")
 	return callsign, s.postReadbackTransmission(callsign, tr, tcw), nil
 }

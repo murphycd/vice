@@ -249,6 +249,8 @@ func TestContactGoesStale(t *testing.T) {
 		{"VFR request landing", PendingTransmissionFlightFollowingReq, airborne, landing},
 		{"flight following request landing", PendingTransmissionFlightFollowingFull, airborne, landing},
 		{"go-ahead reply landing", PendingTransmissionFlightFollowingAfterGoAhead, airborne, landing},
+		{"ready to copy after the amendment", PendingTransmissionReadyToCopy,
+			func(ac *Aircraft) { ac.ReadyToCopy = true }, func(s *Sim, ac *Aircraft) { ac.ReadyToCopy = false }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewTestSim(lg)
@@ -629,9 +631,10 @@ func TestPublishingPilotTransmissionsLeavesSimRandAlone(t *testing.T) {
 			ac.Nav.Approach.Cleared = true
 			ac.Nav.Approach.InterceptState = nav.OnApproachCourse
 		},
+		PendingTransmissionReadyToCopy: func(ac *Aircraft) { ac.ReadyToCopy = true },
 	}
 
-	for ty := PendingTransmissionDeparture; ty <= PendingTransmissionEstablished; ty++ {
+	for ty := PendingTransmissionDeparture; ty <= PendingTransmissionReadyToCopy; ty++ {
 		s := NewTestSim(testLogger())
 		ac := MakeTestAircraft("AAL123", "22L")
 		ac.DepartureAirport = "KJFK"
