@@ -2186,6 +2186,11 @@ func TestExpectVisualDirectToOtherRunwayApproachFix(t *testing.T) {
 				t.Fatalf("no approach to %s has %s", tc.runway, tc.fix)
 			}
 
+			// The direct ties into the approach the pilot expects.
+			if !f.nav.ExpectsDirect(tc.fix) {
+				t.Errorf("pilot doesn't expect a direct to %s", tc.fix)
+			}
+
 			f.DirectFix(tc.fix)
 			f.StepUntil("the direct took effect", func() bool {
 				wps := f.nav.AssignedWaypoints()
