@@ -331,7 +331,7 @@ func (s *Sim) spawnPatternAircraft() {
 			continue
 		}
 
-		ac.Squawk = 0o1200
+		ac.Squawk = s.vfrBeaconCode(name)
 		ac.FlightRules = av.FlightRulesVFR
 		ac.CruiseAltitude = faaAP.Elevation + vfrPatternAltitude
 

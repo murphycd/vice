@@ -388,6 +388,7 @@ func NewSim(config NewSimConfiguration, lg *log.Logger) *Sim {
 	}
 
 	s.ERAMComputer = makeERAMComputer(db.DB.ARTCCForFacility(config.Facility), s.LocalCodePool)
+	s.reserveVFRBeaconCodes(config.Airports)
 
 	s.State = newCommonState(config, config.StartTime.UTC(), s.wxModel, shown, s.Rand, lg)
 	s.ScenarioDefaultConsolidation = config.ControllerConfiguration.DefaultConsolidation
