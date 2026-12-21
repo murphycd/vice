@@ -5,8 +5,10 @@
 package eram
 
 import (
+	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
@@ -225,11 +227,58 @@ func TestRouteDisplayMinutesRange(t *testing.T) {
 		RadarTrack: av.RadarTrack{ADSBCallsign: "AAL123"},
 		FlightPlan: &sim.FlightPlan{ACID: "AAL123", CID: "123"},
 	})
+	h.addTrack(&sim.Track{
+		RadarTrack: av.RadarTrack{ADSBCallsign: "UAL456"},
+		FlightPlan: &sim.FlightPlan{ACID: "UAL456", CID: "456"},
+	})
 	h.frame(0)
 
-	for _, cmd := range []string{"QU 0 AAL123", "QU 100 AAL123", "QU 500 123", "QU AAL123 0", "QU 123 100"} {
+	for _, cmd := range []string{"QU 0 AAL123", "QU 100 AAL123", "QU 500 123", "QU AAL123 0", "QU 123 100",
+		"QU 0 123/456", "QU 100 AAL123/UAL456"} {
 		if _, err, _ := h.ep.tryExecuteUserCommand(h.ctx, cmd, nil, nil); err != ErrIllegalValue {
 			t.Errorf("%s: got error %v, want %v", cmd, err, ErrIllegalValue)
+		}
+	}
+}
+
+// Requesting a route that is displayed removes it, with one FLID or several.
+func TestRouteDisplayRemovesDisplayedRoute(t *testing.T) {
+	db.InitDB()
+	InitCommands()
+	h := makeTrackTestHarness()
+	for _, fp := range []*sim.FlightPlan{{ACID: "AAL123", CID: "123"}, {ACID: "UAL456", CID: "456"}} {
+		h.addTrack(&sim.Track{RadarTrack: av.RadarTrack{ADSBCallsign: av.ADSBCallsign(fp.ACID)}, FlightPlan: fp})
+	}
+	h.frame(0)
+	display := func(acids ...sim.ACID) {
+		for _, acid := range acids {
+			h.ep.aircraftFixCoordinates[acid] = aircraftFixCoordinates{
+				coords:     []math.Point2LL{{-73, 40}, {-73, 41}},
+				deleteTime: h.ctx.InterpolatedSimTime.Add(15 * time.Second),
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		cmd       string
+		displayed []sim.ACID // before the command; all are gone after it
+		feedback  []string
+	}{
+		{"QU AAL123", []sim.ACID{"AAL123"}, []string{"ACCEPT", "ROUTE DISPLAY", "AAL123/123"}},
+		{"QU 50 456", []sim.ACID{"UAL456"}, []string{"ACCEPT", "ROUTE DISPLAY", "UAL456/456"}},
+		{"QU /M 123", []sim.ACID{"AAL123"}, []string{"ACCEPT", "ROUTE DISPLAY", "AAL123/123"}},
+		{"QU 123/UAL456", []sim.ACID{"AAL123", "UAL456"},
+			[]string{"ACCEPT", "ROUTE DISPLAY", "AAL123/123", "UAL456/456"}},
+		{"QU 30 456/123", []sim.ACID{"AAL123", "UAL456"},
+			[]string{"ACCEPT", "ROUTE DISPLAY", "UAL456/456", "AAL123/123"}},
+	} {
+		display(tc.displayed...)
+		status, err, _ := h.ep.tryExecuteUserCommand(h.ctx, tc.cmd, nil, nil)
+		if err != nil || !slices.Equal(status.feedbackArea, tc.feedback) {
+			t.Errorf("%s: got %q, error %v; want %q", tc.cmd, status.feedbackArea, err, tc.feedback)
+		}
+		if len(h.ep.aircraftFixCoordinates) != 0 {
+			t.Errorf("%s: routes still displayed: %v", tc.cmd, slices.Collect(maps.Keys(h.ep.aircraftFixCoordinates)))
 		}
 	}
 }

@@ -168,6 +168,11 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 			}
 
 		case sim.FixCoordinatesEvent:
+			// Every scope gets every controller's route lines; each draws
+			// only its own.
+			if !ctx.UserControlsPosition(event.ToController) {
+				break
+			}
 			ep.aircraftFixCoordinates[event.ACID] = aircraftFixCoordinates{
 				coords:     event.WaypointInfo,
 				truncated:  event.RouteTruncated,
@@ -175,6 +180,9 @@ func (ep *Scope) processEvents(ctx *scope.Context) {
 			}
 
 		case sim.FlightPlanDirectEvent:
+			if !ctx.UserControlsPosition(event.ToController) {
+				break
+			}
 			// Draw the waypoints like QU /M line
 			var coords []math.Point2LL
 			for _, wp := range event.Route {
