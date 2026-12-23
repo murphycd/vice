@@ -560,6 +560,64 @@ func TestRunControlCommandsDirectFix(t *testing.T) {
 	}
 }
 
+// A direct to several fixes the pilot took amends ERAM's route as QU with
+// the same fixes does: through the first ones and on from the last, which is
+// on the route. Out of a hold too.
+func TestERAMRouteDirectSeveralFixes(t *testing.T) {
+	for _, tc := range []struct {
+		name, cmds string
+		holding    bool
+		qu, want   []string
+	}{
+		{name: "on the route", cmds: "DTWO..THREE", qu: []string{"TWO", "THREE"},
+			want: []string{"TWO", "THREE", "FOUR", "KJFK"}},
+		{name: "off the route", cmds: "DDPK..THREE", qu: []string{"DPK", "THREE"},
+			want: []string{"DPK", "THREE", "FOUR", "KJFK"}},
+		{name: "out of a hold", cmds: "DDPK..THREE", holding: true, qu: []string{"DPK", "THREE"},
+			want: []string{"DPK", "THREE", "FOUR", "KJFK"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ac := makeFlightPlanDirectSim()
+			if tc.holding {
+				ac.Nav.Heading = nav.Heading{Hold: &nav.FlyHold{
+					Hold:        av.Hold{Fix: "ONE", InboundCourse: 180, TurnDirection: av.TurnRight, LegMinutes: 1},
+					FixLocation: ac.Nav.Waypoints[0].Location,
+				}}
+				ac.Nav.FixAssignments = make(map[string]nav.FixAssignment)
+			}
+			fpRoute := ac.FlightPlan.Route
+			res := s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, tc.cmds, 0, 0, "")
+			s.ERAMRouteDirect(E2ETCW(), ac.ADSBCallsign, append(res.DirectVia, res.DirectFix)...)
+			if got := eramRouteFixes(ac); !slices.Equal(got, tc.want) {
+				t.Errorf("ERAM's route is %v, want %v", got, tc.want)
+			}
+
+			// QU looks its fixes up, and the route's aren't in the database.
+			qs, qac := makeFlightPlanDirectSim()
+			for _, wp := range qac.Nav.Waypoints {
+				qs.State.Fixes[wp.Fix] = wp.Location
+			}
+			if _, _, err := qs.FlightPlanDirect(E2ETCW(), "AAL123", tc.qu, false, false); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := eramRouteFixes(ac), eramRouteFixes(qac); !slices.Equal(got, want) {
+				t.Errorf("ERAM's route is %v, QU %v gives %v", got, tc.qu, want)
+			}
+			if got, want := ac.FlightPlan.Route, qac.FlightPlan.Route; got != want {
+				t.Errorf("flight plan route is %q, QU %v gives %q", got, tc.qu, want)
+			}
+
+			s.RunAircraftControlCommands(E2ETCW(), ac.ADSBCallsign, "ROLLBACK", 0, 0, "")
+			if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+				t.Errorf("ERAM's route is %v after the rollback", got)
+			}
+			if ac.FlightPlan.Route != fpRoute {
+				t.Errorf("flight plan route is %q after the rollback, want %q", ac.FlightPlan.Route, fpRoute)
+			}
+		})
+	}
+}
+
 // Undoing a transmission undoes the amendment its direct made to ERAM's
 // route, unless the route was amended again since.
 func TestERAMRouteDirectRollback(t *testing.T) {

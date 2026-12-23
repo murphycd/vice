@@ -622,7 +622,8 @@ func (sd *dispatcher) RunAircraftCommands(cmds *AircraftCommandsArgs, result *Ai
 			cmds.STTDuration, cmds.STTTranscript)
 		result.RemainingInput = execResult.RemainingInput
 		if cmds.AmendERAMRoute && execResult.DirectFix != "" {
-			c.sim.ERAMRouteDirect(c.tcw, execResult.ReadbackCallsign, execResult.DirectFix)
+			c.sim.ERAMRouteDirect(c.tcw, execResult.ReadbackCallsign,
+				append(execResult.DirectVia, execResult.DirectFix)...)
 		}
 		if execResult.Error != nil {
 			result.ErrorMessage = execResult.Error.Error()

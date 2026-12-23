@@ -23,6 +23,7 @@ type ControlCommandsResult struct {
 	ReadbackSpokenText string          // Spoken text for TTS synthesis (if readback was generated)
 	ReadbackCallsign   av.ADSBCallsign // Aircraft callsign for the readback
 	DirectFix          string          // The fix of a direct the pilot took, if there was one
+	DirectVia          []string        // The fixes that direct goes through before DirectFix, as in DX..Y
 }
 
 // RunAircraftControlCommands executes a space-separated string of control commands for an aircraft
@@ -187,10 +188,11 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 	intents = slices.DeleteFunc(intents, func(intent speech.CommandIntent) bool { return intent == nil })
+	var directVia []string
 	var directFix string
 	for _, intent := range intents {
-		if fix := clearedDirectFix(intent); fix != "" {
-			directFix = fix
+		if via, fix := clearedDirectFix(intent); fix != "" {
+			directVia, directFix = via, fix
 		}
 	}
 	var executed []string
@@ -223,26 +225,31 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		ReadbackSpokenText: spokenText,
 		ReadbackCallsign:   callsign,
 		DirectFix:          directFix,
+		DirectVia:          directVia,
 	}
 }
 
 // clearedDirectFix returns the fix intent clears the pilot direct to, now,
 // out of a hold, when able, or at an altitude, or "" if it isn't a direct.
-func clearedDirectFix(intent speech.CommandIntent) string {
+// For a direct to several fixes, as DX..Y, that is the last, which is on the
+// route, and via are the ones before it.
+func clearedDirectFix(intent speech.CommandIntent) (via []string, fix string) {
 	switch in := intent.(type) {
 	case speech.NavigationIntent:
 		switch in.Type {
 		case speech.NavDirectFix:
-			return in.Fix
-		case speech.NavDirectFixFromHold:
-			return in.SecondFix
+			return nil, in.Fix
+		case speech.NavDirectFixes, speech.NavDirectFixFromHold:
+			first := util.Select(in.Type == speech.NavDirectFixes, in.Fix, in.SecondFix)
+			fixes := append([]string{first}, strings.Fields(in.ThenFixes)...)
+			return fixes[:len(fixes)-1], fixes[len(fixes)-1]
 		}
 	case speech.WhenAbleDirectIntent:
 		return clearedDirectFix(in.Direct)
 	case speech.AtAltitudeIntent:
 		return clearedDirectFix(in.Instruction)
 	}
-	return ""
+	return nil, ""
 }
 
 // executionOrder returns the indices of a transmission's commands in the

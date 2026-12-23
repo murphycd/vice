@@ -360,19 +360,29 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect, 
 	return ac.ADSBCallsign, readback, nil
 }
 
-// ERAMRouteDirect amends ERAM's route for a direct to fix the aircraft's
-// pilot took, as QU <fix> <FLID> does but without showing the route, for a
-// scope that takes the pilot's instructions as ERAM entries too. A fix not on
-// the route ahead leaves it alone, as does a controller who doesn't have the
-// track.
-func (s *Sim) ERAMRouteDirect(tcw TCW, callsign av.ADSBCallsign, fix string) {
+// ERAMRouteDirect amends ERAM's route for a direct to fixes the aircraft's
+// pilot took, as QU <fixes> <FLID> does but without showing the route, for a
+// scope that takes the pilot's instructions as ERAM entries too. A last fix
+// not on the route ahead leaves it alone, as does a controller who doesn't
+// have the track.
+func (s *Sim) ERAMRouteDirect(tcw TCW, callsign av.ADSBCallsign, fixes ...string) {
 	ac := s.Aircraft[callsign]
-	if ac == nil || ac.FlightPlan == nil || !s.TCWCanModifyTrack(tcw, ac.FlightPlan) {
+	if ac == nil || ac.FlightPlan == nil || len(fixes) == 0 || !s.TCWCanModifyTrack(tcw, ac.FlightPlan) {
 		return
 	}
-	if i := ac.ERAMRoute.indexAhead(fix); i != -1 {
+	// The fixes before the last are where the pilot's amended route has them.
+	var via []av.Waypoint
+	wps := ac.Nav.AssignedWaypoints()
+	for _, fix := range fixes[:len(fixes)-1] {
+		j := slices.IndexFunc(wps, func(wp av.Waypoint) bool { return wp.Fix == fix })
+		if j == -1 {
+			return
+		}
+		via = append(via, wps[j])
+	}
+	if i := ac.ERAMRoute.indexAhead(fixes[len(fixes)-1]); i != -1 {
 		before, fpRoute := ac.ERAMRoute, ac.FlightPlan.Route
-		s.amendERAMRoute(ac, ac.FlightPlan, nil, i)
+		s.amendERAMRoute(ac, ac.FlightPlan, via, i)
 		// Undoing the transmission undoes the amendment too.
 		if last := s.lastSTTCommands[tcw]; last != nil && last.Callsign == callsign {
 			last.ERAMRoute, last.FlightPlanRoute, last.AmendedFlightPlanRoute = &before, fpRoute, ac.FlightPlan.Route
