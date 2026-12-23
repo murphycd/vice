@@ -440,6 +440,16 @@ func (nav *Nav) DivertToAirport(airport av.ICAOAirportCode) {
 		return
 	}
 
+	// The route's altitude restrictions go with it. An aircraft with no
+	// altitude assigned or cleared keeps flying to the one they had it
+	// going to rather than leveling off where it is.
+	if nav.activeAssignedAltitude() == nil && nav.Altitude.Cleared == nil {
+		if target, ok := nav.routeAltitudeTarget(); ok {
+			r := av.MakeAtAltitudeRestriction(target.altitude)
+			nav.Altitude.Restriction = &r
+		}
+	}
+
 	wp := av.Waypoint{
 		Fix:      string(airport),
 		Location: location,
