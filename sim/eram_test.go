@@ -152,7 +152,7 @@ func TestFlightPlanDirect(t *testing.T) {
 		frd := presentPositionFRD(t, ac)
 		sub := s.eventStream.Subscribe()
 
-		callsign, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, issueDirect)
+		callsign, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, issueDirect, false)
 		events := sub.Get()
 		sub.Unsubscribe()
 		if err != nil {
@@ -202,7 +202,7 @@ func TestFlightPlanDirectNeedsTrackControl(t *testing.T) {
 	delete(s.PrivilegedTCWs, E2ETCW())
 	ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "126.0", "OTHER"
 
-	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true); err != av.ErrOtherControllerHasTrack {
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true, false); err != av.ErrOtherControllerHasTrack {
 		t.Errorf("amending another controller's track: got %v, want ErrOtherControllerHasTrack", err)
 	}
 	if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
@@ -211,7 +211,7 @@ func TestFlightPlanDirectNeedsTrackControl(t *testing.T) {
 
 	ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "125.0", E2ETCW()
 	ac.ControllerFrequency = "126.0"
-	_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true)
+	_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true, false)
 	if err != nil {
 		t.Fatalf("amending own track: %v", err)
 	}
@@ -226,6 +226,41 @@ func TestFlightPlanDirectNeedsTrackControl(t *testing.T) {
 	}
 }
 
+// With /OK a controller amends the route of a flight another sector of the
+// facility controls, without a word to its pilot. A flight a neighboring
+// facility controls is still refused.
+func TestFlightPlanDirectOverride(t *testing.T) {
+	s, ac := makeFlightPlanDirectSim()
+	delete(s.PrivilegedTCWs, E2ETCW())
+	s.State.Controllers = map[ControlPosition]*av.Controller{
+		"126.0": {Position: "126.0"},
+		"N4P":   {Position: "4P", FacilityIdentifier: "N"},
+	}
+
+	ac.FlightPlan.TrackingController, ac.FlightPlan.OwningTCW = "N4P", "OTHER"
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true, true); err != av.ErrOtherControllerHasTrack {
+		t.Errorf("/OK on a neighboring facility's track: got %v, want ErrOtherControllerHasTrack", err)
+	}
+	if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+		t.Errorf("refused amendment changed ERAM's route to %v", got)
+	}
+
+	ac.FlightPlan.TrackingController, ac.ControllerFrequency = "126.0", "126.0"
+	_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"THREE"}, true, true)
+	if err != nil {
+		t.Fatalf("/OK on another sector's track: %v", err)
+	}
+	if got := eramRouteFixes(ac); !slices.Equal(got, []string{"THREE", "FOUR", "KJFK"}) {
+		t.Errorf("ERAM's route is %v, want [THREE FOUR KJFK]", got)
+	}
+	if got := routeFixes(ac); !slices.Equal(got, []string{"ONE", "TWO", "THREE", "FOUR", "KJFK"}) {
+		t.Errorf("the other sector's pilot was rerouted to %v", got)
+	}
+	if readback != "" {
+		t.Errorf("the other sector's pilot read back %q", readback)
+	}
+}
+
 // TestFlightPlanDirectToLocation checks that QU can take the aircraft through
 // a location given as an FRD off a scenario fix, which ends up in the flight
 // plan's route as entered.
@@ -233,7 +268,7 @@ func TestFlightPlanDirectToLocation(t *testing.T) {
 	s, ac := makeFlightPlanDirectSim()
 	frd := presentPositionFRD(t, ac)
 
-	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA090030", "FOUR"}, false); err != nil {
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA090030", "FOUR"}, false, false); err != nil {
 		t.Fatal(err)
 	}
 	if wp := ac.ERAMRoute.Waypoints[0]; wp.Fix != "ALPHA090030" {
@@ -256,7 +291,7 @@ func TestFlightPlanDirectAmendsPendingRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, true)
+	_, readback, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +311,7 @@ func TestFlightPlanDirectRejectShowsRoute(t *testing.T) {
 	defer sub.Unsubscribe()
 	route := util.MapSlice(ac.ERAMRoute.Ahead(), func(wp av.Waypoint) math.Point2LL { return wp.Location })
 
-	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA"}, true); err != av.ErrNoMatchingFix {
+	if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA"}, true, false); err != av.ErrNoMatchingFix {
 		t.Fatalf("QU ALPHA: got %v, want ErrNoMatchingFix", err)
 	}
 	events := sub.Get()
@@ -313,7 +348,7 @@ func TestFlightPlanDirectERAMRoute(t *testing.T) {
 
 		ac.ERAMRoute.passed("ONE")
 		for _, fix := range []string{"ONE", "ALPHA"} {
-			if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{fix}, issueDirect); err != av.ErrNoMatchingFix {
+			if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{fix}, issueDirect, false); err != av.ErrNoMatchingFix {
 				t.Errorf("issueDirect %v: QU %s: got %v, want ErrNoMatchingFix", issueDirect, fix, err)
 			}
 		}
@@ -321,7 +356,7 @@ func TestFlightPlanDirectERAMRoute(t *testing.T) {
 			t.Errorf("issueDirect %v: rejected amendments changed ERAM's route to %v", issueDirect, got)
 		}
 
-		if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, issueDirect); err != nil {
+		if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"ALPHA", "THREE"}, issueDirect, false); err != nil {
 			t.Fatalf("issueDirect %v: %v", issueDirect, err)
 		}
 		if got := eramRouteFixes(ac); !slices.Equal(got, []string{"ALPHA", "THREE", "FOUR", "KJFK"}) {
@@ -440,7 +475,7 @@ func TestERAMRouteDirectRollback(t *testing.T) {
 				t.Fatalf("ERAM's route is %v after DTHREE", got)
 			}
 			if tc.quAfter {
-				if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"FOUR"}, false); err != nil {
+				if _, _, err := s.FlightPlanDirect(E2ETCW(), "AAL123", []string{"FOUR"}, false, false); err != nil {
 					t.Fatal(err)
 				}
 			}

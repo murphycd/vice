@@ -530,6 +530,7 @@ type FlightPlanDirectArgs struct {
 	ACID            sim.ACID
 	Fixes           []string
 	IssueDirect     bool
+	Override        bool // /OK: amend a flight another sector of the facility controls
 	EnableTTS       bool // Whether to synthesize readback audio
 }
 
@@ -546,7 +547,7 @@ func (sd *dispatcher) FlightPlanDirect(da *FlightPlanDirectArgs, result *FlightP
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(da.ControllerToken, &result.SimStateUpdate, func(c *controllerContext) error {
-		callsign, readback, err := c.sim.FlightPlanDirect(c.tcw, da.ACID, da.Fixes, da.IssueDirect)
+		callsign, readback, err := c.sim.FlightPlanDirect(c.tcw, da.ACID, da.Fixes, da.IssueDirect, da.Override)
 		if da.EnableTTS && readback != "" {
 			result.ReadbackText = readback
 			result.ReadbackVoiceName = c.sim.GetReadbackVoice(callsign)

@@ -129,7 +129,7 @@ import (
 // 118: FlightPlan.CoastSuspendIndex replaced by FlightPlan.CoastSuspendTime
 // 119: Instructions.AskedForAirportFrequency, GoAround, and Release.Hold/Uncontrolled moved to Aircraft; Instructions.WentAround; nav.Requests moved out of nav.Instructions
 // 120: OnFrequencyAircraft.Approach, the approach's full name, replaced by ApproachId; Groundspeed replaced by IAS; added the pilot's requests and sightings; STTLogArgs.Facility and ScenarioName
-// 121: added Aircraft.ERAMRoute and AircraftCommandsArgs.AmendERAMRoute
+// 121: added Aircraft.ERAMRoute, AircraftCommandsArgs.AmendERAMRoute and FlightPlanDirectArgs.Override
 const ViceSerializeVersion = 121
 
 const ViceServerAddress = "vice.pharr.org"

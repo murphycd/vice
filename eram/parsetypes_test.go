@@ -67,6 +67,43 @@ func TestFixesAndTrackParser(t *testing.T) {
 	}
 }
 
+// /OK may come anywhere before the track of a route amendment (Table B-1).
+func TestFixesAndTrackOverride(t *testing.T) {
+	ctx := &scope.Context{Client: &client.ControlClient{}}
+	ctx.Client.State.Tracks = map[av.ADSBCallsign]*sim.Track{
+		"AAL123": {
+			RadarTrack: av.RadarTrack{ADSBCallsign: "AAL123"},
+			FlightPlan: &sim.FlightPlan{ACID: "AAL123", CID: "123"},
+		},
+	}
+
+	var p fixesAndTrackParser
+	for _, tc := range []struct {
+		text     string
+		fixes    []string // nil if the text isn't a route amendment
+		override bool
+	}{
+		{"/OK GDM BOSOX 123", []string{"GDM", "BOSOX"}, true},
+		{"GDM /OK BOSOX 123", []string{"GDM", "BOSOX"}, true},
+		{"GDM BOSOX /OK 123", []string{"GDM", "BOSOX"}, true},
+		{"GDM BOSOX 123", []string{"GDM", "BOSOX"}, false},
+		{"GDM 123 /OK", nil, false},
+		{"/OK 123", nil, false},
+	} {
+		v, _, ok, err := p.Parse(nil, ctx, &CommandInput{}, tc.text)
+		if err != nil || ok != (tc.fixes != nil) {
+			t.Errorf("%q: parsed %v, error %v; want %v", tc.text, ok, err, tc.fixes != nil)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if ft := v.(fixesAndTrack); !slices.Equal(ft.fixes, tc.fixes) || ft.override != tc.override {
+			t.Errorf("%q: got fixes %v, override %v; want %v, %v", tc.text, ft.fixes, ft.override, tc.fixes, tc.override)
+		}
+	}
+}
+
 // QU displays the routes of up to 15 flights, given by typed FLIDs separated
 // by slashes (Table B-1).
 func TestQUFLIDsParser(t *testing.T) {

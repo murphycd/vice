@@ -273,18 +273,19 @@ func flyRouteLeg(pos, legEnd math.Point2LL,
 // ERAM's QU <fixes> <FLID> does: the route's fixes before the last of fixes,
 // which must be on the route ahead, are removed, and the others, which may be
 // any location Locate accepts, such as an FRD, are inserted ahead of it. Only a
-// controller with control of the track may amend it. If the last fix isn't on
-// the route, the whole route is shown, as QU /M does. If issueDirect is set and
-// the controller is talking to the aircraft, the pilot is also cleared on the
-// amended route, direct to the first fix; the returned callsign and spoken text
-// are those of the pilot's readback.
+// controller with control of the track may amend it, or, with override (/OK),
+// any controller when another sector of the facility has the track. If the last
+// fix isn't on the route, the whole route is shown, as QU /M does. If
+// issueDirect is set and the controller is talking to the aircraft, the pilot
+// is also cleared on the amended route, direct to the first fix; the returned
+// callsign and spoken text are those of the pilot's readback.
 // TODO: Migrate to ERAM computer.
-func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect bool) (av.ADSBCallsign, string, error) {
+func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect, override bool) (av.ADSBCallsign, string, error) {
 	fp, ac, _ := s.getFlightPlanForACID(acid)
 	if fp == nil {
 		return "", "", ErrNoMatchingFlightPlan
 	}
-	if !s.TCWCanModifyTrack(tcw, fp) {
+	if !s.TCWCanModifyTrack(tcw, fp) && !(override && s.State.IsLocalController(fp.TrackingController)) {
 		return "", "", av.ErrOtherControllerHasTrack
 	}
 	if ac == nil {

@@ -9562,8 +9562,10 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
               that route ahead of the aircraft, or the entry is rejected and the route is displayed; the route's
               fixes before it are removed and the other given fixes are inserted ahead of it. Those other fixes may also be fix-radial-distances, such as
               <code>JFK090020</code> for 20 nm from JFK on its 090 radial. The amended route starts with a
-              fix-radial-distance for the aircraft's position, and it is displayed for 15 seconds. <code>QU</code>
-              also <a href="#eram-route-display">displays routes</a>.</p>
+              fix-radial-distance for the aircraft's position, and it is displayed for 15 seconds. Only the
+              sector with the track can amend its route, unless <code>/OK</code> is entered anywhere before the
+              FLID, as in <code>QU /OK JFK 312</code>, for a flight another sector of the facility controls.
+              <code>QU</code> also <a href="#eram-route-display">displays routes</a>.</p>
 
             <h3 id="eram-beacon-codes">Beacon Codes and Equipment Suffixes</h3>
             <p>These commands name each flight by its CID or its ACID, or by a slew. A flight plan that is not
@@ -10078,7 +10080,8 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
                 and free, coast, and frozen tracks</li>
               <li><strong>Altitudes</strong>: controller-entered reported altitudes (CERA), as in
                 <code>QQ R350</code></li>
-              <li><strong>Command entry</strong>: <code>/OK</code> logic check overrides and the <code>/TT</code>
+              <li><strong>Command entry</strong>: <code>/OK</code> logic check overrides, which <i>vice</i> supports
+                only in <code>QU</code> route amendments, and the <code>/TT</code>
                 override of <code>QQ</code>; one command for up to 15 aircraft, which <i>vice</i> supports only in
                 <code>LF</code>, <code>SG</code>, and <code>QU</code> route displays; and several commands for one
                 aircraft, separated by semicolons</li>
