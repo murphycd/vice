@@ -267,6 +267,33 @@ func TestValidateAdaptationPositions(t *testing.T) {
 	}
 }
 
+// A null controller or area is reported and dropped, not dereferenced.
+func TestValidateAdaptationNullEntries(t *testing.T) {
+	for _, isARTCC := range []bool{false, true} {
+		fc := &FacilityConfig{ControlPositions: map[TCP]*av.Controller{"07": {Area: "2"}, "08": {Area: "3"}}}
+		fa := &fc.FacilityAdaptation
+		fa.Configurations = map[string]*FacilityConfiguration{}
+		fa.Positions = map[ControlPosition]*PositionAdaptation{"07": nil, "08": {}}
+		fa.Areas = map[string]*AreaAdaptation{"2": nil, "3": {}}
+
+		var e util.ErrorLogger
+		fc.validateAdaptation(isARTCC, &e)
+
+		errs := e.String()
+		for _, want := range []string{`"07" in "controllers" is null`, `"2" in "areas" is null`} {
+			if !strings.Contains(errs, want) {
+				t.Errorf("ARTCC %v: %s not reported: %s", isARTCC, want, errs)
+			}
+		}
+		if _, ok := fa.Positions["07"]; ok {
+			t.Errorf("ARTCC %v: null controller kept", isARTCC)
+		}
+		if _, ok := fa.Areas["2"]; ok {
+			t.Errorf("ARTCC %v: null area kept", isARTCC)
+		}
+	}
+}
+
 // The conflict alert floor defaults to 6,000' and may not be negative.
 func TestConflictAlertFloor(t *testing.T) {
 	var fa FacilityAdaptation

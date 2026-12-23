@@ -298,6 +298,20 @@ func (fc *FacilityConfig) validateAdaptation(isARTCC bool, e *util.ErrorLogger) 
 		e.ErrorString(`%s: invalid value for "monitor": must be "legacy", "mdm3", or "mdm4"`, fa.Monitor)
 	}
 
+	// A null entry would be dereferenced below and by the scopes.
+	for tcp, config := range fa.Positions {
+		if config == nil {
+			e.ErrorString(`Control position %q in "controllers" is null`, tcp)
+			delete(fa.Positions, tcp)
+		}
+	}
+	for areaNum, ac := range fa.Areas {
+		if ac == nil {
+			e.ErrorString(`Area %q in "areas" is null`, areaNum)
+			delete(fa.Areas, areaNum)
+		}
+	}
+
 	if len(fa.Positions) > 0 {
 		var err error
 		fa.Positions, err = util.CommaKeyExpand(fa.Positions)
