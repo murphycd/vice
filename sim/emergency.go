@@ -393,7 +393,9 @@ func (s *Sim) runEmergencyStage(ac *Aircraft) {
 		}
 	}
 
-	transmit(stage.Transmission)
+	if stage.Transmission != "" {
+		transmit(stage.Transmission)
+	}
 
 	// Sometimes (50% chance) proactively include souls on board and fuel remaining
 	if stage.DeclareEmergency && s.Rand.Float32() < 0.5 {
