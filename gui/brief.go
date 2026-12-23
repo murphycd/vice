@@ -180,7 +180,7 @@ func (b *Brief) render(source string, p platform.Platform, baseFontSize int, sta
 		imgui.PushStyleColorVec4(imgui.ColText, errorTextColor)
 		imgui.Text("Brief preprocessor errors:")
 		for _, err := range errs {
-			imgui.BulletText(err)
+			bulletTextUnformatted(err)
 		}
 		imgui.PopStyleColor()
 		imgui.Spacing()
@@ -321,7 +321,7 @@ func (b *Brief) render(source string, p platform.Platform, baseFontSize int, sta
 						closedHeadings[sectionKey] = struct{}{}
 					}
 				} else {
-					imgui.Text(text)
+					imgui.TextUnformatted(text)
 					imgui.Spacing()
 				}
 			}
@@ -423,7 +423,7 @@ func (b *Brief) render(source string, p platform.Platform, baseFontSize int, sta
 				if inListItem {
 					inListItem = false
 				}
-				imgui.Text(text)
+				imgui.TextUnformatted(text)
 			}
 
 		case *ast.CodeBlock, *ast.FencedCodeBlock:
@@ -512,7 +512,7 @@ func (b *Brief) render(source string, p platform.Platform, baseFontSize int, sta
 				if len(mapErrs) > 0 {
 					imgui.PushStyleColorVec4(imgui.ColText, errorTextColor)
 					for _, err := range mapErrs {
-						imgui.BulletText(err.Error())
+						bulletTextUnformatted(err.Error())
 					}
 					imgui.PopStyleColor()
 				}
@@ -676,9 +676,11 @@ func (b *Brief) render(source string, p platform.Platform, baseFontSize int, sta
 
 						imgui.TableNextColumn()
 						if wrap {
-							imgui.TextWrapped(text)
+							imgui.PushTextWrapPos()
+							imgui.TextUnformatted(text)
+							imgui.PopTextWrapPos()
 						} else {
-							imgui.Text(text)
+							imgui.TextUnformatted(text)
 						}
 					}
 				}
@@ -724,7 +726,7 @@ func (b *Brief) render(source string, p platform.Platform, baseFontSize int, sta
 		case *brief.ErrorNode:
 			if entering {
 				imgui.PushStyleColorVec4(imgui.ColText, errorTextColor)
-				imgui.BulletText(n.Message)
+				bulletTextUnformatted(n.Message)
 				imgui.PopStyleColor()
 			}
 			return ast.WalkSkipChildren, nil
@@ -750,9 +752,15 @@ func drawCenteredLabel(label string, width, initialCursorX float32, font *Font) 
 	}
 	textSize := imgui.CalcTextSize(label)
 	imgui.SetCursorPosX(initialCursorX + (width-textSize.X)/2)
-	imgui.Text(label)
-	// After Text(), cursor moves to new line - restore X position
+	imgui.TextUnformatted(label)
+	// After TextUnformatted(), cursor moves to new line - restore X position
 	imgui.SetCursorPosX(initialCursorX)
+}
+
+// bulletTextUnformatted is imgui.BulletText for text that is not a printf
+// format; imgui has no unformatted BulletText.
+func bulletTextUnformatted(text string) {
+	imgui.BulletText(strings.ReplaceAll(text, "%", "%%"))
 }
 
 // briefInlineFonts groups the proportional + monospace fonts used by renderInline to style inline
