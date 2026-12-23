@@ -203,9 +203,27 @@ func TestMakeMETARsFillsMissingGroups(t *testing.T) {
 }
 
 // Of reports for the same time, which the months keep in the order they were
-// taken, only the last is returned: it is the one in force. The month keeps
-// all of them.
+// taken, only the last is returned: it is the one in force. These reports'
+// ddhhmmZ groups give the day before, so they keep the hours they are stored
+// at.
 func TestMakeMETARsKeepsLastOfSameTime(t *testing.T) {
+	hour := time.Date(2026, 11, 5, 13, 0, 0, 0, time.UTC)
+	rs := atObservedTimes([]METARRecord{
+		{Time: hour.Add(-time.Hour), Raw: "METAR KBIX 041155Z AUTO 18004KT 10SM BKN006 23/22 A2985"},
+		{Time: hour, Raw: "METAR KBIX 041255Z AUTO 18004KT 10SM BKN005 23/22 A2986"},
+		{Time: hour, Raw: "SPECI KBIX 041300Z AUTO 17005KT 10SM BKN003 24/22 A2987"},
+	})
+	lo, hi := metarWindow(rs, hour.Add(-time.Hour), 2*time.Hour)
+	got := util.MapSlice(makeMETARs("KBIX", rs, lo, hi), func(m METAR) string { return m.Raw })
+	if want := []string{rs[0].Raw, rs[2].Raw}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A routine report taken just before the hour is in force from then until the
+// special taken on the hour, though the month stores both at the hour. The
+// month keeps both.
+func TestMETARRoutineStoredWithSpecial(t *testing.T) {
 	hour := time.Date(2026, 12, 5, 4, 0, 0, 0, time.UTC)
 	rs := []METARRecord{
 		{Time: hour.Add(-time.Hour), Raw: "METAR KABE 050251Z 00000KT 3SM RA OVC011 11/10 A3010"},
@@ -220,11 +238,83 @@ func TestMakeMETARsKeepsLastOfSameTime(t *testing.T) {
 		t.Fatalf("month gave back %v, %v", got, err)
 	}
 
-	for _, start := range []time.Time{hour.Add(-time.Hour), hour} {
-		lo, hi := metarWindow(rs, start, 2*time.Hour)
-		got := util.MapSlice(makeMETARs("KABE", rs, lo, hi), func(m METAR) string { return m.Raw })
-		if want := rs[2].Raw; got[len(got)-1] != want || slices.Contains(got, rs[1].Raw) {
-			t.Errorf("from %s: %q, want it to end with only %q", start.Format("15:04"), got, want)
+	observed := atObservedTimes(rs)
+	lo, hi := metarWindow(observed, hour.Add(-time.Hour), 2*time.Hour)
+	got := util.MapSlice(makeMETARs("KABE", observed, lo, hi), func(m METAR) string {
+		return m.Time.Format("1504 ") + m.Raw
+	})
+	if want := []string{"0251 " + rs[0].Raw, "0351 " + rs[1].Raw, "0400 " + rs[2].Raw}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	lo, hi = metarWindow(observed, hour, 2*time.Hour)
+	got = util.MapSlice(makeMETARs("KABE", observed, lo, hi), func(m METAR) string { return m.Raw })
+	if want := []string{rs[2].Raw}; !slices.Equal(got, want) {
+		t.Errorf("from the hour: %q, want the special alone", got)
+	}
+}
+
+// A special taken a few minutes before the hour stays in force after it: the
+// routine report stored at the hour was taken before it.
+func TestMETARSpecialBeforeTheHour(t *testing.T) {
+	at := func(hour, minute int) time.Time { return time.Date(2026, 11, 6, hour, minute, 0, 0, time.UTC) }
+	rs := []METARRecord{
+		{Time: at(11, 0), Raw: "METAR KCLE 061051Z 22008KT 9SM -DZ OVC008 09/09 A2986"},
+		{Time: at(11, 55), Raw: "SPECI KCLE 061155Z 23009KT 2SM -RA BR BKN009 OVC013 09/09 A2987"},
+		{Time: at(12, 0), Raw: "METAR KCLE 061151Z 23009KT 6SM -RA BR OVC009 09/09 A2987"},
+		{Time: at(12, 30), Raw: "SPECI KCLE 061230Z 28010KT 3SM -RA BR BKN006 OVC013 09/09 A2989"},
+	}
+	observed := atObservedTimes(rs)
+	lo, hi := metarWindow(observed, at(11, 0), 2*time.Hour)
+	metars := makeMETARs("KCLE", observed, lo, hi)
+	for _, tt := range []struct {
+		now, taken time.Time
+		report     int // the one in force, in rs
+	}{
+		{at(11, 50), at(10, 51), 0},
+		{at(11, 51), at(11, 51), 2},
+		{at(11, 55), at(11, 55), 1},
+		{at(12, 10), at(11, 55), 1},
+		{at(12, 30), at(12, 30), 3},
+	} {
+		m := METARForTime(metars, tt.now)
+		if !m.Time.Equal(tt.taken) || m.Raw != rs[tt.report].Raw {
+			t.Errorf("at %s: %s %q, want %s %q", tt.now.Format("1504"), m.Time.Format("1504"), m.Raw,
+				tt.taken.Format("1504"), rs[tt.report].Raw)
+		}
+	}
+}
+
+// The ddhhmmZ group gives when a report was taken if that is within the hour
+// before the time it is stored at. Otherwise the stored time stands.
+func TestObservedTime(t *testing.T) {
+	at := func(month time.Month, day, hour, minute int) time.Time {
+		return time.Date(2026, month, day, hour, minute, 0, 0, time.UTC)
+	}
+	for _, tt := range []struct {
+		name         string
+		stored, want time.Time
+		raw          string
+	}{
+		{"routine report stored at the hour", at(11, 28, 10, 0), at(11, 28, 9, 53),
+			"METAR KDTW 280953Z 22007KT 10SM FEW030 BKN180 BKN230 02/01 A2965 RMK AO2 SLP045 T00170006"},
+		{"special stored when taken", at(11, 6, 11, 55), at(11, 6, 11, 55),
+			"SPECI KCLE 061155Z 23009KT 2SM -RA BR BKN009 OVC013 09/09 A2987"},
+		{"taken before midnight, stored in the next month", at(12, 1, 0, 0), at(11, 30, 23, 53),
+			"METAR KDTW 302353Z 24009KT 10SM OVC035 01/M03 A2990"},
+		{"group a day off", at(11, 5, 8, 0), at(11, 5, 8, 0),
+			"METAR KADW 040755Z AUTO 20005KT 10SM CLR 13/11 A3018"},
+		{"group after the stored time", at(11, 9, 23, 0), at(11, 9, 23, 0),
+			"METAR KAEG 092355Z 28004KT 10SM CLR 15/01 A3025"},
+		{"group more than an hour before", at(11, 28, 10, 0), at(11, 28, 10, 0),
+			"METAR KDTW 280853Z 25007KT 10SM FEW030 BKN170 03/02 A2964"},
+		{"impossible group", at(11, 28, 11, 5), at(11, 28, 11, 5),
+			"METAR KDTW 281060Z 23007KT 10SM BKN180 02/01 A2966"},
+		{"no group", at(11, 28, 10, 0), at(11, 28, 10, 0),
+			"KAFF AUTO 34012KT 10SM SCT220 15/M09 A3006"},
+	} {
+		if got := observedTime(METARRecord{Time: tt.stored, Raw: tt.raw}); !got.Equal(tt.want) {
+			t.Errorf("%s: %s, want %s", tt.name, got.Format(time.DateTime), tt.want.Format(time.DateTime))
 		}
 	}
 }

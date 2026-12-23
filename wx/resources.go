@@ -250,6 +250,7 @@ func GetMETARWindows(airports []av.ICAOAirportCode, start time.Time, d time.Dura
 
 	windows := make(map[av.ICAOAirportCode][]METAR)
 	for ap, rs := range records {
+		rs = atObservedTimes(rs)
 		if lo, hi := metarWindow(rs, start, d); hi > lo {
 			windows[ap] = makeMETARs(string(ap), rs, lo, hi)
 		}
@@ -287,7 +288,7 @@ func GetMETARHistory(airports []av.ICAOAirportCode) (map[av.ICAOAirportCode][]ME
 	history := make(map[av.ICAOAirportCode][]METAR)
 	for ap, rs := range records {
 		if len(rs) > 0 {
-			history[ap] = makeMETARs(string(ap), rs, 0, len(rs))
+			history[ap] = makeMETARs(string(ap), atObservedTimes(rs), 0, len(rs))
 		}
 	}
 	return history, nil

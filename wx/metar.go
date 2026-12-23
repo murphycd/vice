@@ -35,7 +35,7 @@ var METARSubstitutes = map[string]string{
 // knots.
 type METAR struct {
 	ICAO        string
-	Time        time.Time // the hour a routine report is for, else when it was taken
+	Time        time.Time // when it was taken
 	Temperature av.Temperature
 	Dewpoint    av.Temperature
 	Altimeter   float32 // hectopascals
@@ -206,6 +206,43 @@ func makeMETARs(icao string, rs []METARRecord, lo, hi int) []METAR {
 		metars[j] = makeMETAR(icao, rs[kept[j]].Time, rs[kept[j]].Raw, g)
 	}
 	return metars
+}
+
+// atObservedTimes returns the records at the times they were taken, in that
+// order. Their stored order differs when a special is taken between a
+// routine report's observation and the hour that report is stored at.
+func atObservedTimes(rs []METARRecord) []METARRecord {
+	observed := util.MapSlice(rs, func(r METARRecord) METARRecord {
+		return METARRecord{Time: observedTime(r), Raw: r.Raw}
+	})
+	slices.SortStableFunc(observed, func(a, b METARRecord) int { return a.Time.Compare(b.Time) })
+	return observed
+}
+
+// observedTime returns when the report was taken: the time of its ddhhmmZ
+// group, if that is within the hour before the time the report is stored at,
+// or else, as for a garbled or missing group, the stored time.
+func observedTime(r METARRecord) time.Time {
+	for f := range strings.FieldsSeq(r.Raw) {
+		if f == "RMK" {
+			break
+		}
+		if len(f) != 7 || f[6] != 'Z' || !allDigits(f[:6]) {
+			continue
+		}
+		day, hour, minute := atoi(f[:2]), atoi(f[2:4]), atoi(f[4:6])
+		stored := r.Time.UTC()
+		y, m, d := stored.Date()
+		t := time.Date(y, m, d, hour, minute, 0, 0, time.UTC)
+		if t.After(stored) {
+			t = t.AddDate(0, 0, -1) // taken before midnight
+		}
+		if hour < 24 && minute < 60 && t.Day() == day && stored.Sub(t) <= time.Hour {
+			return t
+		}
+		break
+	}
+	return r.Time
 }
 
 // IsMETARCorrection reports whether the report corrects one sent before it
