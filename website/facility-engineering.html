@@ -1148,12 +1148,13 @@
                   <tr>
                     <td>"applicable_to"</td>
                     <td>String</td>
-                    <td>Which phase(s) of flight the emergency applies to, should be one or more of <code>"departure"</code>, <code>"arrival"</code>, <code>"external"</code>, or <code>"approach"</code> (comma-separated for multiple).
+                    <td>Which phase(s) of flight the emergency applies to, should be one or more of <code>"departure"</code>, <code>"arrival"</code>, <code>"external"</code>, <code>"approach"</code>, or <code>"enroute"</code> (comma-separated for multiple).
                       <ul>
                         <li><code>"departure"</code>: Departures within 15nm of departure airport</li>
                         <li><code>"arrival"</code>: Arrivals that have not been cleared for the approach</li>
                         <li><code>"approach"</code>: Arrivals that have been cleared for the approach</li>
                         <li><code>"external"</code>: Inbound arrivals that are handed off from an external facility (and presumed to have already declared an emergency).</li>
+                        <li><code>"enroute"</code>: Overflights, and departures that have reached their cruise altitude or are more than 15nm from their departure airport, while on a human controller's frequency, checked in and not told to leave it</li>
                       </ul>
                     </td>
                   </tr>
@@ -1211,6 +1212,18 @@
                     <td>(<i>Optional</i>) If true, a request for delay vectors will be added to the aircraft's transmission.</td>
                   </tr>
                   <tr>
+                    <td>"request_divert"</td>
+                    <td>Boolean</td>
+                    <td>(<i>Optional</i>) If true, an en route aircraft asks to divert to the nearest of the scenario's airports within 200 NM
+                      that has an approach, a tower that is open, and a runway long enough for it, or asks to return if that is the airport it took off from.
+                      The request is added at the end of any transmission specified for the stage.
+                      The aircraft proceeds direct to the airport in place of its route, unless it is on a vector.
+                      It flies to its assigned altitude, or failing that the one it was cleared to, and with neither keeps flying to the altitude its route's restrictions had it going to.
+                      Unless it has been cleared for an approach, it leaves the sim once its pilot calls a virtual controller, as an arrival does at a <code>/delete</code>.
+                      A departure that was still climbing within 15nm of its departure airport when the emergency started, or an arrival, doesn't divert, and neither does an aircraft with no such airport.
+                    </td>
+                  </tr>
+                  <tr>
                     <td>"request_equipment"</td>
                     <td>Boolean</td>
                     <td>(<i>Optional</i>) If true, the aircraft will request emergency equipment to be standing by when they arrive.
@@ -1237,8 +1250,9 @@
                       if this is used, one of the alternatives will be randomly selected when the transmission is made.
                       For example: <code>"[we have a|we've got a] gear unsafe indication"</code> will randomly say either
                       "we have a gear unsafe indication" or "we've got a gear unsafe indication".
-                      The transmission field may be omitted if "request_return" is true,
-                      in which case the transmission will consist only of the return-to-field request.</td>
+                      The transmission field may be omitted if "request_return" or "request_divert" is true,
+                      in which case the transmission will consist only of the return or divert request.
+                      If the aircraft then neither returns nor diverts, it makes no transmission.</td>
                   </tr>
                 </tbody>
               </table>

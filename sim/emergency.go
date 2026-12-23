@@ -109,6 +109,7 @@ const (
 	EmergencyApplicabilityArrival
 	EmergencyApplicabilityExternal
 	EmergencyApplicabilityApproach
+	EmergencyApplicabilityEnroute
 )
 
 func (ea EmergencyApplicability) String() string {
@@ -125,19 +126,26 @@ func (ea EmergencyApplicability) String() string {
 	if ea&EmergencyApplicabilityApproach != 0 {
 		parts = append(parts, "approach")
 	}
+	if ea&EmergencyApplicabilityEnroute != 0 {
+		parts = append(parts, "enroute")
+	}
 	if len(parts) == 0 {
 		return "none"
 	}
 	return strings.Join(parts, ",")
 }
 
-// Returns weight for this emergency type given the aircraft.
-// Returns 0 if not applicable.
-func (ea EmergencyApplicability) Applies(ac *Aircraft, humanController bool) bool {
+// Applies reports whether an emergency of this applicability can happen to
+// the aircraft now. humanController is whether it isn't on a virtual
+// controller's frequency, onHumanFrequency whether it is on a human's and
+// staying there.
+func (ea EmergencyApplicability) Applies(ac *Aircraft, humanController, onHumanFrequency bool) bool {
 	switch ac.Phase() {
-	case nav.PhaseDeparture:
-		dist := math.NMDistance2LL(ac.Position(), ac.Nav.FlightState.DepartureAirportLocation)
-		return humanController && dist <= 15 && ea&EmergencyApplicabilityDeparture != 0
+	case nav.PhaseDeparture, nav.PhaseEnroute:
+		if ac.climbingOut() {
+			return humanController && ea&EmergencyApplicabilityDeparture != 0
+		}
+		return onHumanFrequency && ea&EmergencyApplicabilityEnroute != 0
 	case nav.PhaseArrival:
 		if humanController {
 			if ac.OnApproach(false /* ignore altitudes */) {
@@ -153,6 +161,14 @@ func (ea EmergencyApplicability) Applies(ac *Aircraft, humanController bool) boo
 	}
 }
 
+// climbingOut reports whether the aircraft is a departure still climbing
+// within 15 NM of its field, where departure emergencies happen. Past that,
+// or once at its cruise altitude, en route ones do.
+func (ac *Aircraft) climbingOut() bool {
+	return ac.Phase() == nav.PhaseDeparture &&
+		math.NMDistance2LL(ac.Position(), ac.Nav.FlightState.DepartureAirportLocation) <= 15
+}
+
 type Emergency struct {
 	Name               string `json:"name"`
 	ApplicableToString string `json:"applicable_to"`
@@ -166,6 +182,7 @@ type EmergencyStage struct {
 	Transmission        string `json:"transmission"`
 	DurationMinutes     [2]int `json:"duration_minutes"`
 	RequestReturn       bool   `json:"request_return"`
+	RequestDivert       bool   `json:"request_divert"`
 	StopClimb           bool   `json:"stop_climb"`
 	Checklists          bool   `json:"checklists"`
 	RequestEquipment    bool   `json:"request_equipment"`
@@ -182,6 +199,8 @@ type EmergencyState struct {
 	// started. Its stages stop the climb and return it to the airport it
 	// took off from, even once it has reached its cruise altitude.
 	Departing bool
+	// Diverted is set once the pilot has asked to divert.
+	Diverted bool
 }
 
 func (s *Sim) TriggerEmergency(name string) {
@@ -209,7 +228,10 @@ func (s *Sim) triggerEmergency(idx int) bool {
 		}
 
 		humanAllocated := !s.isVirtualController(ac.ControllerFrequency)
-		return util.Select(em.ApplicableTo.Applies(ac, humanAllocated), em.Weight, float32(0))
+		// Only en route emergencies need it.
+		onHumanFrequency := em.ApplicableTo&EmergencyApplicabilityEnroute != 0 && s.onHumanFrequency(ac)
+		applies := em.ApplicableTo.Applies(ac, humanAllocated, onHumanFrequency)
+		return util.Select(applies, em.Weight, float32(0))
 	})
 	if !ok {
 		// No aircraft available for this emergency; if this was automatically-triggered based on
@@ -217,9 +239,17 @@ func (s *Sim) triggerEmergency(idx int) bool {
 		return false
 	}
 
-	ac.EmergencyState = &EmergencyState{Emergency: em, Departing: ac.Phase() == nav.PhaseDeparture}
+	ac.EmergencyState = &EmergencyState{Emergency: em, Departing: ac.climbingOut()}
 
 	s.lg.Info("emergency initiated", "callsign", string(ac.ADSBCallsign), "type", em.Name)
+
+	// An en route emergency happens on a human's frequency, so the pilot is
+	// talking to them already. A VFR that took off here and has flight
+	// following never calls departure, so it mustn't wait for that.
+	if !ac.EmergencyState.Departing && ac.Phase() != nav.PhaseArrival && ac.DepartedHere() &&
+		ac.DepartureContactAltitude == 0 {
+		ac.DepartureContactAltitude = -1
+	}
 
 	// Trigger the first stage immediately unless it's an external arrival that hasn't been handed
 	// off yet. Those trigger when controller contact happens in processEnququed.
@@ -231,6 +261,26 @@ func (s *Sim) triggerEmergency(idx int) bool {
 		ac.EmergencyState.CurrentStage = -1
 	}
 	return true
+}
+
+// onHumanFrequency reports whether the aircraft's pilot is talking to a
+// human controller and isn't about to leave: it has a flight plan, its
+// frequency is a human's position, it has checked in, and no frequency
+// change is pending.
+func (s *Sim) onHumanFrequency(ac *Aircraft) bool {
+	return ac.IsAssociated() && s.ScenarioDefaultConsolidation.IsHumanPosition(ac.ControllerFrequency) &&
+		!s.hasPendingCheckIn(ac.ADSBCallsign) &&
+		!slices.ContainsFunc(s.FutureFrequencyChanges, func(fc FutureFrequencyChange) bool {
+			return fc.ADSBCallsign == ac.ADSBCallsign
+		})
+}
+
+// leavesWithVirtual reports whether the aircraft leaves the sim once its
+// pilot calls a virtual controller, as an arrival does at its route's
+// /delete: it diverted, which dropped its route, and isn't cleared for an
+// approach. Virtual controllers clear none.
+func (ac *Aircraft) leavesWithVirtual() bool {
+	return ac.EmergencyState != nil && ac.EmergencyState.Diverted && !ac.Nav.Approach.EffectivelyCleared()
 }
 
 func (s *Sim) updateEmergencies() {
@@ -356,6 +406,46 @@ func getFuelRemaining(ac *Aircraft, rng *rand.Rand) int {
 	}
 }
 
+// divertRunwayFeet is the shortest runway an aircraft asks for when it
+// diverts: heavies and 757s, then airline and regional jets, then the rest,
+// business jets and props.
+func divertRunwayFeet(perf av.AircraftPerformance) float32 {
+	switch cwt := perf.Category.CWT; {
+	case cwt >= "A" && cwt <= "E":
+		return 7000
+	case (cwt == "F" || cwt == "G") && perf.Engine.AircraftType == "J":
+		return 6000
+	default:
+		return 4000
+	}
+}
+
+// divertMaxDistance is the farthest, in NM, that an aircraft diverts to.
+const divertMaxDistance = 200
+
+// divertAirport returns the nearest of the scenario's airports that the
+// aircraft can be cleared for an approach to and land at: one with an
+// approach, a tower that is open, and a runway long enough for it. A runway
+// whose length the CIFP doesn't give is taken to be long enough.
+func (s *Sim) divertAirport(ac *Aircraft) (av.ICAOAirportCode, bool) {
+	minRunway := divertRunwayFeet(db.DB.AircraftPerformance[ac.AircraftType])
+	var nearest av.ICAOAirportCode
+	var nearestDist float32
+	for icao, ap := range util.SortedMap(s.State.Airports) {
+		if ap == nil || len(ap.Approaches) == 0 || !s.towerOperating(icao) {
+			continue
+		}
+		if length := db.DB.Airports[icao].LongestRunwayFeet(); length > 0 && length < minRunway {
+			continue
+		}
+		d := math.NMDistance2LL(ac.Position(), ap.Location)
+		if d <= divertMaxDistance && (nearest == "" || d < nearestDist) {
+			nearest, nearestDist = icao, d
+		}
+	}
+	return nearest, nearest != ""
+}
+
 func (s *Sim) runEmergencyStage(ac *Aircraft) {
 	es := ac.EmergencyState
 
@@ -455,9 +545,19 @@ func (s *Sim) runEmergencyStage(ac *Aircraft) {
 		}
 	}
 
+	const requestReturn = "[request|request immediate|we'd like to] return to {airport}"
 	if stage.RequestReturn && es.Departing {
-		transmit("[request|request immediate|we'd like to] return to {airport}", ac.DepartureAirport)
+		transmit(requestReturn, ac.DepartureAirport)
 		ac.DivertToAirport(ac.DepartureAirport)
+	}
+
+	if stage.RequestDivert && !es.Departing && ac.Phase() != nav.PhaseArrival {
+		if ap, ok := s.divertAirport(ac); ok {
+			transmit(util.Select(ap == ac.DepartureAirport, requestReturn,
+				"[request diversion to|we'd like to divert to|we need to divert to] {airport}"), ap)
+			ac.DivertToAirport(ap)
+			es.Diverted = true
+		}
 	}
 
 	if stage.RequestDelayVectors {
