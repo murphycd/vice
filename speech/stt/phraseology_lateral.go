@@ -93,6 +93,14 @@ func (p *phraseology) defineRouteRules() {
 	p.orSayAgain(p.command("proceed [direct] [to] [at] {fix_direct}", direct("D")).in(categoryRoute), "FIX")
 	p.command("cleared [to] [at] {fix_direct}", direct("D")).in(categoryRoute)
 	p.orSayAgain(p.command("cleared direct [to] [at] {fix_direct}", direct("D")).in(categoryRoute), "FIX")
+	// "Proceed direct LEMNZ, direct DENIS, rest of route unchanged". By voice
+	// both have to be fixes the aircraft knows, on its route or approach, so
+	// a first fix off the route has to be typed. "Rest of route unchanged"
+	// is passed over: as a word of the phraseology, "route" could no longer
+	// be heard as a fix, as in "at route" for "at ROLFF".
+	directFixes := func(c captured) string { return fmt.Sprintf("D%s..%s", c.str(0), c.str(1)) }
+	p.command("direct|proceed|cleared [direct] [to] {fix_direct} [then] direct [to] {fix_direct}",
+		directFixes).in(categoryRoute)
 	// A word where the fix belongs that is no fix the aircraft knows.
 	sayAgainFix := func(captured) string { return "SAYAGAIN/FIX" }
 	p.command("direct|proceed [direct] [to] {unknown_word}", sayAgainFix).scaled(incompleteScale).incomplete = true

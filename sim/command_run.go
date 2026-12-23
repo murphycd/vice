@@ -133,10 +133,11 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 	if recordHistory {
 		if ac, ok := s.Aircraft[callsign]; ok && s.TCWCanCommandAircraft(tcw, ac) {
 			record = &lastSTTCommand{
-				Callsign:           callsign,
-				PreTransmissionNav: ac.Nav.TakeSnapshot(),
-				PreTransmission:    deep.MustCopy(ac.Instructions),
-				Transmissions:      len(ac.ControlTransmissions),
+				Callsign:                      callsign,
+				PreTransmissionNav:            ac.Nav.TakeSnapshot(),
+				PreTransmissionExpectedDirect: ac.Nav.ExpectedDirectFix,
+				PreTransmission:               deep.MustCopy(ac.Instructions),
+				Transmissions:                 len(ac.ControlTransmissions),
 			}
 			record.PreTransmissionSquawk, record.PreTransmissionMode = s.pendingTransponder(ac)
 			queued = s.queuedFor(callsign)
@@ -317,6 +318,7 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 	}
 
 	ac.Nav.RestoreSnapshot(last.PreTransmissionNav)
+	ac.Nav.RestoreExpectedDirect(last.PreTransmissionExpectedDirect)
 
 	// Fields that the transmission did not change keep their current values,
 	// including any change that the sim made to them since.

@@ -228,6 +228,9 @@ type lastSTTCommand struct {
 	// PreTransmissionNav is the aircraft's nav instructions before the
 	// transmission. A rollback restores all of them.
 	PreTransmissionNav nav.Instructions
+	// PreTransmissionExpectedDirect is the fix the pilot expected a direct
+	// to before the transmission, which the nav instructions don't hold.
+	PreTransmissionExpectedDirect string
 	// PreTransmission and PostTransmission are the aircraft's Instructions
 	// before and after the transmission. A rollback restores the fields that
 	// differ between them.
