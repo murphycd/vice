@@ -451,7 +451,7 @@ func handleAmendRoute(ep *Scope, ctx *scope.Context, fixesAndTrack fixesAndTrack
 		return ErrIllegalACID
 	}
 
-	ep.flightPlanDirect(ctx, fixesAndTrack.trk, fixesAndTrack.fixes)
+	ep.flightPlanDirect(ctx, fixesAndTrack.trk, fixesAndTrack.fixes, fixesAndTrack.override)
 	return nil
 }
 

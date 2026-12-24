@@ -156,7 +156,7 @@ func (ep *Scope) tgtGenDefaultCallsign(ctx *scope.Context) av.ADSBCallsign {
 	return ep.targetGenLastCallsign
 }
 
-func (ep *Scope) flightPlanDirect(ctx *scope.Context, trk *sim.Track, fixes []string) error {
+func (ep *Scope) flightPlanDirect(ctx *scope.Context, trk *sim.Track, fixes []string, override bool) error {
 	if trk.FlightPlan == nil {
 		return ErrIllegalACID
 	}
@@ -165,7 +165,7 @@ func (ep *Scope) flightPlanDirect(ctx *scope.Context, trk *sim.Track, fixes []st
 	if issueDirect {
 		ep.targetGenLastCallsign = trk.ADSBCallsign
 	}
-	ctx.Client.FlightPlanDirect(trk.FlightPlan.ACID, fixes, issueDirect,
+	ctx.Client.FlightPlanDirect(trk.FlightPlan.ACID, fixes, issueDirect, override,
 		func(err error) {
 			if err != nil {
 				ep.displayError(err, ctx)

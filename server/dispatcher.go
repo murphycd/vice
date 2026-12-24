@@ -530,6 +530,7 @@ type FlightPlanDirectArgs struct {
 	ACID            sim.ACID
 	Fixes           []string
 	IssueDirect     bool
+	Override        bool // /OK: amend a flight another sector of the facility controls
 	EnableTTS       bool // Whether to synthesize readback audio
 }
 
@@ -546,7 +547,7 @@ func (sd *dispatcher) FlightPlanDirect(da *FlightPlanDirectArgs, result *FlightP
 	defer sd.sm.lg.CatchAndReportCrash()
 
 	return sd.runSimCommand(da.ControllerToken, &result.SimStateUpdate, func(c *controllerContext) error {
-		callsign, readback, err := c.sim.FlightPlanDirect(c.tcw, da.ACID, da.Fixes, da.IssueDirect)
+		callsign, readback, err := c.sim.FlightPlanDirect(c.tcw, da.ACID, da.Fixes, da.IssueDirect, da.Override)
 		if da.EnableTTS && readback != "" {
 			result.ReadbackText = readback
 			result.ReadbackVoiceName = c.sim.GetReadbackVoice(callsign)
@@ -566,6 +567,7 @@ type AircraftCommandsArgs struct {
 	STTDuration     time.Duration // Time from PTT release until the transcript was decoded (zero for keyboard input)
 	AudioDuration   time.Duration // Duration of the recorded audio (zero for keyboard input)
 	STTTranscript   string        // The speech recognizer's transcript (empty for keyboard input)
+	AmendERAMRoute  bool          // A direct the pilot takes to a fix on ERAM's route amends it
 }
 
 // If an RPC call returns an error, then the result argument is not returned(!?).
@@ -619,6 +621,9 @@ func (sd *dispatcher) RunAircraftCommands(cmds *AircraftCommandsArgs, result *Ai
 		execResult := c.sim.RunAircraftControlCommands(c.tcw, cmds.Callsign, cmds.Commands, cmds.AudioDuration,
 			cmds.STTDuration, cmds.STTTranscript)
 		result.RemainingInput = execResult.RemainingInput
+		if cmds.AmendERAMRoute && execResult.DirectFix != "" {
+			c.sim.ERAMRouteDirect(c.tcw, execResult.ReadbackCallsign, execResult.DirectFix)
+		}
 		if execResult.Error != nil {
 			result.ErrorMessage = execResult.Error.Error()
 		}

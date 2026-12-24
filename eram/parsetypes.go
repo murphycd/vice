@@ -605,7 +605,8 @@ func (h *fixParser) GoType() reflect.Type { return reflect.TypeFor[string]() }
 func (h *fixParser) AcceptsClick() bool   { return false }
 
 // fixesAndTrackParser parses one or more fixes or locations followed by a
-// track, which may be clicked or given by its FLID.
+// track, which may be clicked or given by its FLID. /OK may come anywhere
+// before the track, as in QU /OK GNATT 334 (Table B-1).
 type fixesAndTrackParser struct{}
 
 func (h *fixesAndTrackParser) Identifier() string { return "FIXES_AND_TRACK" }
@@ -613,15 +614,22 @@ func (h *fixesAndTrackParser) Identifier() string { return "FIXES_AND_TRACK" }
 type fixesAndTrack struct {
 	fixes []string
 	trk   *sim.Track
+	// override is /OK, which a sector needs to amend the route of a flight
+	// another sector of the facility controls.
+	override bool
 }
 
 func (h *fixesAndTrackParser) Parse(ep *Scope, ctx *scope.Context, input *CommandInput, text string) (any, string, bool, error) {
 	f := strings.Fields(text)
+	var fixesAndTrack fixesAndTrack
+	if i := slices.Index(f, "/OK"); i != -1 && i != len(f)-1 {
+		fixesAndTrack.override = true
+		f = slices.Delete(f, i, i+1)
+	}
 	if len(f) < 2 {
 		return nil, text, false, nil
 	}
 
-	var fixesAndTrack fixesAndTrack
 	for i := range len(f) - 1 {
 		fix := f[i]
 
