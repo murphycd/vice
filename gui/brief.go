@@ -1062,6 +1062,7 @@ func extractText(n ast.Node, source []byte) string {
 				}
 			}
 			buf.WriteByte('`')
+			return ast.WalkSkipChildren, nil
 
 		case *ast.Emphasis:
 			writeEmphasisMarker(node.Level)
