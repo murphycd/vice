@@ -278,13 +278,14 @@ func flyRouteLeg(pos, legEnd math.Point2LL,
 // FlightPlanDirect amends ERAM's route for the flight with the given ACID as
 // ERAM's QU <fixes> <FLID> does: the route's fixes before the last of fixes,
 // which must be on the route ahead, are removed, and the others, which may be
-// any location Locate accepts, such as an FRD, are inserted ahead of it. Only a
-// controller with control of the track may amend it, or, with override (/OK),
-// any controller when another sector of the facility has the track. If the last
-// fix isn't on the route, the whole route is shown, as QU /M does. If
-// issueDirect is set and the controller is talking to the aircraft, the pilot
-// is also cleared on the amended route, direct to the first fix; the returned
-// callsign and spoken text are those of the pilot's readback.
+// any location Locate accepts, such as an FRD, are inserted ahead of it. A last
+// point given by its location instead ties in at a nearby point or leg of the
+// route ahead. Only a controller with control of the track may amend it, or,
+// with override (/OK), any controller when another sector of the facility has
+// the track. If the last fix doesn't tie in, the whole route is shown, as QU /M
+// does. If issueDirect is set and the controller is talking to the aircraft,
+// the pilot is also cleared on the amended route, direct to its first point;
+// the returned callsign and spoken text are those of the pilot's readback.
 // TODO: Migrate to ERAM computer.
 func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect, override bool) (av.ADSBCallsign, string, error) {
 	fp, ac, _ := s.getFlightPlanForACID(acid)
@@ -313,24 +314,34 @@ func (s *Sim) FlightPlanDirect(tcw TCW, acid ACID, fixes []string, issueDirect, 
 		}
 	}
 	// The amendment splices in at the last fix in fixes, which must be on
-	// ERAM's route.
+	// ERAM's route. A last point given by its location rather than a name,
+	// as the last trackball pick of a reroute is, ties in at a point of the
+	// route near it, or else after the leg of the route it is near.
 	last := fixes[len(fixes)-1]
 	i := ac.ERAMRoute.indexAhead(last)
+	if p, ok := s.State.Locate(last); ok && i == -1 && !isNamedFix(av.Waypoint{Fix: last}) {
+		if i = ac.ERAMRoute.pointNear(p, routeMergePointNM); i == -1 {
+			if i = ac.ERAMRoute.legNear(p, ac.Position(), routeMergeLegNM); i != -1 {
+				prefix = append(prefix, av.Waypoint{Fix: last, Location: p})
+			}
+		}
+	}
 	if i == -1 {
 		// The scope shows the route the amendment doesn't tie into.
 		_ = s.SendRouteCoordinates(tcw, acid, -1)
 		return "", "", av.ErrNoMatchingFix
 	}
+	tieIn := ac.ERAMRoute.Waypoints[i].Fix
 	s.amendERAMRoute(ac, fp, prefix, i)
 
 	var readback string
 	if issueDirect && s.TCWCanCommandAircraft(tcw, ac) {
 		// A pilot sent direct past the fix without ERAM being told rejoins
 		// ERAM's route.
-		if !ac.Nav.AmendRoute(prefix, last) {
+		if !ac.Nav.AmendRoute(prefix, tieIn) {
 			ac.Nav.ReplaceRoute(slices.Clone(ac.ERAMRoute.Ahead()))
 		}
-		if intent, err := s.DirectFix(tcw, ac.ADSBCallsign, fixes[0], av.TurnClosest,
+		if intent, err := s.DirectFix(tcw, ac.ADSBCallsign, ac.ERAMRoute.Waypoints[0].Fix, av.TurnClosest,
 			0 /* delay reduction */); err == nil {
 			readback = s.renderAndPostReadback(ac.ADSBCallsign, tcw, []speech.CommandIntent{intent})
 		}
