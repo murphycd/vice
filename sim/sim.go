@@ -231,6 +231,11 @@ type lastSTTCommand struct {
 	// PreTransmissionExpectedDirect is the fix the pilot expected a direct
 	// to before the transmission, which the nav instructions don't hold.
 	PreTransmissionExpectedDirect string
+	// PreTransmissionSTAR and PreTransmissionSTARRunways are the aircraft's
+	// STAR and its runway transitions before the transmission, which a
+	// reroute in it may change.
+	PreTransmissionSTAR        string
+	PreTransmissionSTARRunways map[av.RunwayID]av.WaypointArray
 	// PreTransmission and PostTransmission are the aircraft's Instructions
 	// before and after the transmission. A rollback restores the fields that
 	// differ between them.
@@ -246,9 +251,9 @@ type lastSTTCommand struct {
 	// were when the snapshot was taken; undoing it rolls back all that follow.
 	Transmissions int
 	// ERAMRoute and FlightPlanRoute are ERAM's route and the flight plan's
-	// route from before a direct in the transmission amended them, if one
-	// did, and AmendedFlightPlanRoute the flight plan's route after.
-	// ERAMRouteTime is when ERAMRoute was saved.
+	// route from before a direct or reroute in the transmission first
+	// amended them, if one did, and AmendedFlightPlanRoute the flight plan's
+	// route after the last. ERAMRouteTime is when ERAMRoute was saved.
 	ERAMRoute              *ERAMRoute
 	ERAMRouteTime          Time
 	FlightPlanRoute        string
@@ -270,6 +275,7 @@ type NewSimConfiguration struct {
 	LaunchConfig       LaunchConfig
 	Fixes              map[string]math.Point2LL
 	VFRReportingPoints []av.VFRReportingPoint
+	RerouteFixes       []string
 
 	ControlPositions        map[TCP]*av.Controller
 	ControllerAirspace      map[TCP][]string

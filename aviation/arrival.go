@@ -295,12 +295,9 @@ func sharedRun(fixes []string, wps WaypointArray) int {
 // onServedSTAR reports whether the fix is on a transition, the common route,
 // or a runway transition of one of the STARs the arrival serves.
 func (ar *Arrival) onServedSTAR(db Database, fix string) bool {
-	hasFix := func(_ string, wps WaypointArray) bool { return wps.containsFix(fix) }
-	runwayHasFix := func(_ RunwayID, wps WaypointArray) bool { return wps.containsFix(fix) }
 	for _, name := range ar.ServedSTARs() {
 		for _, icao := range ar.Airports {
-			if star, ok := db.AirportSTARs(icao)[name]; ok && (util.MapContains(star.Transitions, hasFix) ||
-				star.Common.containsFix(fix) || util.MapContains(star.RunwayWaypoints, runwayHasFix)) {
+			if star, ok := db.AirportSTARs(icao)[name]; ok && star.Passes(fix) {
 				return true
 			}
 		}
@@ -423,33 +420,48 @@ func (ar *Arrival) runwayRoute(icao ICAOAirportCode, rwy RunwayID) WaypointArray
 	return wps
 }
 
-// starWaypointsFrom returns a copy of the first of the STAR's routes that
-// passes over fix, starting there. The transitions in come first, ahead of
-// the common route, since where a transition joins it the transition's record
-// for the fix carries the restrictions for arriving there. An arrival may
-// also start on one of the runway transitions off the end, as a scenario's
-// finals do.
+// starWaypointsFrom returns the STAR's route from an arrival's spawn point,
+// fix, which must be followed by another waypoint for the aircraft to
+// navigate.
 func starWaypointsFrom(star STAR, fix string, e *util.ErrorLogger) WaypointArray {
+	wps := star.RouteFrom(fix)
+	if len(wps) == 1 {
+		e.ErrorString("Only have one waypoint on STAR: %q. 2 or more are necessary for navigation", fix)
+	}
+	return wps
+}
+
+// RouteFrom returns a copy of the first of the STAR's routes that passes over
+// fix, starting there, or nil if none does. The transitions in come first,
+// ahead of the common route, since where a transition joins it the
+// transition's record for the fix carries the restrictions for arriving
+// there. An arrival may also start on one of the runway transitions off the
+// end, as a scenario's finals do.
+func (star STAR) RouteFrom(fix string) WaypointArray {
 	routes := slices.Collect(util.SortedMapValues(star.Transitions))
 	routes = append(routes, star.Common)
 	routes = append(routes, slices.Collect(util.SortedMapValues(star.RunwayWaypoints))...)
 	for _, wps := range routes {
-		idx := slices.IndexFunc(wps, func(w Waypoint) bool { return w.Fix == fix })
-		if idx == -1 {
-			continue
+		if idx := slices.IndexFunc(wps, func(w Waypoint) bool { return w.Fix == fix }); idx != -1 {
+			return wps[idx:].Clone()
 		}
-		if idx == len(wps)-1 {
-			e.ErrorString("Only have one waypoint on STAR: %q. 2 or more are necessary for navigation", fix)
-		}
-		return wps[idx:].Clone()
 	}
 	return nil
 }
 
-// starRunwayWaypoints returns a copy of the STAR's transition to the runway.
+// Passes reports whether fix is on a transition, the common route, or a
+// runway transition of the STAR.
+func (star STAR) Passes(fix string) bool {
+	hasFix := func(_ string, wps WaypointArray) bool { return wps.containsFix(fix) }
+	runwayHasFix := func(_ RunwayID, wps WaypointArray) bool { return wps.containsFix(fix) }
+	return util.MapContains(star.Transitions, hasFix) || star.Common.containsFix(fix) ||
+		util.MapContains(star.RunwayWaypoints, runwayHasFix)
+}
+
+// RunwayTransition returns a copy of the STAR's transition to the runway.
 // One charted for parallel runways, "16B", serves each of them, but not a
 // runway with no side letter.
-func starRunwayWaypoints(star STAR, rwy RunwayID) (WaypointArray, bool) {
+func (star STAR) RunwayTransition(rwy RunwayID) (WaypointArray, bool) {
 	if wps, ok := star.RunwayWaypoints[rwy]; ok {
 		return wps.Clone(), true
 	}
@@ -493,7 +505,7 @@ func (ar *Arrival) takeSTARWaypoints(db Database, spawnPoint string, e *util.Err
 		routes[icao] = wps
 
 		for _, rwy := range db.AirportRunways(icao) {
-			wps, ok := starRunwayWaypoints(star, rwy.Id)
+			wps, ok := star.RunwayTransition(rwy.Id)
 			if !ok {
 				continue
 			}

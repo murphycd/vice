@@ -23,6 +23,10 @@ type ControlCommandsResult struct {
 	ReadbackSpokenText string          // Spoken text for TTS synthesis (if readback was generated)
 	ReadbackCallsign   av.ADSBCallsign // Aircraft callsign for the readback
 	DirectFix          string          // The fix of a direct the pilot took, if there was one
+	DirectVia          []string        // The fixes that direct goes through before DirectFix, as in DX..Y
+	// The fix and STAR of an arrival reroute the pilot took, if there was
+	// one. A direct before it in the transmission is moot.
+	RerouteFix, RerouteSTAR string
 }
 
 // RunAircraftControlCommands executes a space-separated string of control commands for an aircraft
@@ -136,6 +140,8 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 				Callsign:                      callsign,
 				PreTransmissionNav:            ac.Nav.TakeSnapshot(),
 				PreTransmissionExpectedDirect: ac.Nav.ExpectedDirectFix,
+				PreTransmissionSTAR:           ac.STAR,
+				PreTransmissionSTARRunways:    ac.STARRunwayWaypoints,
 				PreTransmission:               deep.MustCopy(ac.Instructions),
 				Transmissions:                 len(ac.ControlTransmissions),
 			}
@@ -187,10 +193,13 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		}
 	}
 	intents = slices.DeleteFunc(intents, func(intent speech.CommandIntent) bool { return intent == nil })
-	var directFix string
+	var directVia []string
+	var directFix, rerouteFix, rerouteSTAR string
 	for _, intent := range intents {
-		if fix := clearedDirectFix(intent); fix != "" {
-			directFix = fix
+		if via, fix := clearedDirectFix(intent); fix != "" {
+			directVia, directFix = via, fix
+		} else if n, ok := intent.(speech.NavigationIntent); ok && n.Type == speech.NavDirectSTAR {
+			directVia, directFix, rerouteFix, rerouteSTAR = nil, "", n.Fix, n.Procedure
 		}
 	}
 	var executed []string
@@ -223,44 +232,67 @@ func (s *Sim) RunControlCommands(tcw TCW, callsign av.ADSBCallsign, commandStr s
 		ReadbackSpokenText: spokenText,
 		ReadbackCallsign:   callsign,
 		DirectFix:          directFix,
+		DirectVia:          directVia,
+		RerouteFix:         rerouteFix,
+		RerouteSTAR:        rerouteSTAR,
 	}
 }
 
 // clearedDirectFix returns the fix intent clears the pilot direct to, now,
 // out of a hold, when able, or at an altitude, or "" if it isn't a direct.
-func clearedDirectFix(intent speech.CommandIntent) string {
+// For a direct to several fixes, as DX..Y, that is the last, which is on the
+// route, and via are the ones before it.
+func clearedDirectFix(intent speech.CommandIntent) (via []string, fix string) {
 	switch in := intent.(type) {
 	case speech.NavigationIntent:
 		switch in.Type {
 		case speech.NavDirectFix:
-			return in.Fix
-		case speech.NavDirectFixFromHold:
-			return in.SecondFix
+			return nil, in.Fix
+		case speech.NavDirectFixes, speech.NavDirectFixFromHold:
+			first := util.Select(in.Type == speech.NavDirectFixes, in.Fix, in.SecondFix)
+			fixes := append([]string{first}, strings.Fields(in.ThenFixes)...)
+			return fixes[:len(fixes)-1], fixes[len(fixes)-1]
 		}
 	case speech.WhenAbleDirectIntent:
 		return clearedDirectFix(in.Direct)
 	case speech.AtAltitudeIntent:
 		return clearedDirectFix(in.Instruction)
 	}
-	return ""
+	return nil, ""
 }
 
 // executionOrder returns the indices of a transmission's commands in the
 // order to run them: as spoken, except that an altitude assignment after an
-// approach clearance runs just before the clearance. A pilot takes an
+// approach clearance runs just before the clearance, and a reroute onto a
+// STAR after a descend via just before the descend via. A pilot takes an
 // altitude given in the same transmission as the clearance as one given
-// before it. It also reports whether the transmission has an approach
-// clearance.
+// before it, and descends via the new STAR. It also reports whether the
+// transmission has an approach clearance.
 func (s *Sim) executionOrder(commands []string) (order []int, clearance bool) {
-	at := -1 // where the approach clearance is in order
+	at, dvs := -1, -1 // where the approach clearance and the descend via are in order
+	insert := func(pos, i int) {
+		order = slices.Insert(order, pos, i)
+		if at >= pos {
+			at++
+		}
+		if dvs >= pos {
+			dvs++
+		}
+	}
 	for i, command := range commands {
 		if at >= 0 && isAltitudeAssignment(command) {
-			order = slices.Insert(order, at, i)
-			at++
+			insert(at, i)
+			continue
+		}
+		if dvs >= 0 && isDirectSTAR(command) {
+			insert(dvs, i)
 			continue
 		}
 		if _, _, ok := s.parseApproachClearance(command); ok && at < 0 {
 			at = len(order)
+		}
+		if (command == "DVS" || strings.HasPrefix(command, "DVS/")) && dvs < 0 {
+			dvs = len(order)
 		}
 		order = append(order, i)
 	}
@@ -319,6 +351,7 @@ func (s *Sim) rollbackLastCommand(tcw TCW) error {
 
 	ac.Nav.RestoreSnapshot(last.PreTransmissionNav)
 	ac.Nav.RestoreExpectedDirect(last.PreTransmissionExpectedDirect)
+	ac.STAR, ac.STARRunwayWaypoints = last.PreTransmissionSTAR, last.PreTransmissionSTARRunways
 
 	// Fields that the transmission did not change keep their current values,
 	// including any change that the sim made to them since.

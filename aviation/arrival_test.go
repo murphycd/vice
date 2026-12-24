@@ -355,7 +355,8 @@ func TestArrivalSTARWaypoints(t *testing.T) {
 // arriving there: KSMF SUUTR4's NURAY transition reaches SUUTR at 280 knots,
 // which the common route's record for SUUTR leaves out. An arrival that
 // spawns on the common route of a STAR with no transitions flies it from
-// there.
+// there. A fix on none of the STAR's routes has no route from it, and the
+// STAR doesn't pass it.
 func TestSTARWaypointsFrom(t *testing.T) {
 	route := func(s string) WaypointArray {
 		wps, err := parseWaypoints(s)
@@ -392,11 +393,20 @@ func TestSTARWaypointsFrom(t *testing.T) {
 			t.Errorf("from %s: %s", tc.fix, e.String())
 		}
 	}
+
+	if wps := suutr4.RouteFrom("ELKOE"); wps != nil {
+		t.Errorf("from ELKOE: got %q, want none", wps.Encode())
+	}
+	for fix, want := range map[string]bool{"NURAY": true, "FOOLZ": true, "BAM": true, "ELKOE": false} {
+		if got := suutr4.Passes(fix); got != want {
+			t.Errorf("SUUTR4 passes %s: %v, want %v", fix, got, want)
+		}
+	}
 }
 
-// TestStarRunwayWaypoints covers which runways a STAR's runway transitions
+// TestSTARRunwayTransition covers which runways a STAR's runway transitions
 // serve: their own, and for one charted for parallel runways, each of them.
-func TestStarRunwayWaypoints(t *testing.T) {
+func TestSTARRunwayTransition(t *testing.T) {
 	route := func(s string) WaypointArray {
 		wps, err := parseWaypoints(s)
 		if err != nil {
@@ -421,7 +431,7 @@ func TestStarRunwayWaypoints(t *testing.T) {
 		{"12", ""},
 		{"4W", ""},
 	} {
-		wps, ok := starRunwayWaypoints(cavlr7, tc.rwy)
+		wps, ok := cavlr7.RunwayTransition(tc.rwy)
 		if got := wps.Encode(); got != tc.want || ok != (tc.want != "") {
 			t.Errorf("runway %s: got %q, %v; want %q", tc.rwy, got, ok, tc.want)
 		}
