@@ -74,7 +74,8 @@ func joinMessages(messages []string) string {
 //   - "{CALLSIGN} CORRECTION {commands}" for a transmission that revises the previous one
 //   - "{CALLSIGN} ROLLBACK" for one that retracts it outright
 //   - "{MESSAGE} // {MESSAGE}" for one to more than one aircraft (see SplitMessages)
-//   - "" if transcript is empty, asks nothing of the pilot, or no callsign could be matched
+//   - "{CALLSIGN} HEARD" if it asks nothing of a pilot who calls again if not answered
+//   - "" if transcript is empty, asks nothing of the pilot otherwise, or no callsign could be matched
 //
 // Commands may include SAYAGAIN/TYPE where the words that open an
 // instruction were recognized but its value was not (e.g., "fly heading
@@ -142,9 +143,11 @@ type RetryDecode struct {
 // DecodeWithRetry decodes a transcript as DecodeTranscript does. If the
 // output is inconclusive, it calls retranscribe for a second transcript
 // of the same transmission, made in another way, and decodes that one too.
-// The second attempt stands if its output is conclusive, or if it gave
-// some output and the first gave none. Silence for words that were
-// understood and ask nothing of the pilot is conclusive.
+// The second attempt stands if its output is conclusive, or if it says
+// more than the first. Silence for words that were understood and ask
+// nothing of the pilot is conclusive. HEARD alone asks nothing of the
+// pilot either, so it is conclusive only as silence is, but it says more
+// than silence.
 //
 // A recognizer can fail on a transmission in a way that does not repeat
 // when its input changes a little, and an inconclusive output is the sign
@@ -152,7 +155,26 @@ type RetryDecode struct {
 // for a transmission that was understood.
 func (t *Transcriber) DecodeWithRetry(aircraft map[string]Aircraft, transcript string, controllerRadioName string,
 	retranscribe func() (string, error)) (RetryDecode, error) {
-	conclusive := func(out string, settled bool) bool { return !Inconclusive(out) || out == "" && settled }
+	heardOnly := func(out string) bool {
+		_, commands, _ := strings.Cut(out, " ")
+		return commands == heardCommand
+	}
+	conclusive := func(out string, settled bool) bool {
+		if out == "" || heardOnly(out) {
+			return settled
+		}
+		return !Inconclusive(out)
+	}
+	// says ranks an output: silence, HEARD alone, or more.
+	says := func(out string) int {
+		switch {
+		case out == "":
+			return 0
+		case heardOnly(out):
+			return 1
+		}
+		return 2
+	}
 	first, settled := t.decode(aircraft, transcript)
 	if conclusive(first.Decoded, settled) {
 		return RetryDecode{Attempt: first}, nil
@@ -165,7 +187,7 @@ func (t *Transcriber) DecodeWithRetry(aircraft map[string]Aircraft, transcript s
 	second, settled := t.decode(aircraft, text)
 
 	d := RetryDecode{Attempt: first, Retried: true, Discarded: second}
-	if conclusive(second.Decoded, settled) || first.Decoded == "" && second.Decoded != "" {
+	if conclusive(second.Decoded, settled) || says(second.Decoded) > says(first.Decoded) {
 		d.Attempt, d.UsedRetry, d.Discarded = second, true, first
 	}
 	stands := map[bool]string{false: "first", true: "second"}[d.UsedRetry]
@@ -373,8 +395,9 @@ func decodeOpeningUnable(aircraft map[string]Aircraft, tokens []token) (a Attemp
 	case strings.TrimSuffix(cs, "/T") == strings.TrimSuffix(refused, "/T"):
 		// "Unable, Cessna 345": the controller named the pilot after
 		// refusing them. Words after the callsign that were not
-		// understood give the reason for the refusal.
-		if commands == "AGAIN" {
+		// understood give the reason for the refusal, and the refusal
+		// answers the pilot's call.
+		if commands == "AGAIN" || commands == heardCommand {
 			commands = ""
 		}
 		a.Decoded, settled = strings.TrimSpace(refusal+" "+commands), true
@@ -386,9 +409,9 @@ func decodeOpeningUnable(aircraft map[string]Aircraft, tokens []token) (a Attemp
 
 // decodeTransmission decodes the tokens of one transmission. The Attempt
 // has the output and its rules but not the transcript. The second result,
-// settled, is true when the output is silence because the words were
-// understood and ask nothing of the pilot ("Boston Center, good evening"),
-// rather than because they were not understood.
+// settled, is true when the output is silence, or HEARD alone, because the
+// words were understood and ask nothing of the pilot ("Boston Center, good
+// evening"), rather than because they were not understood.
 func decodeTransmission(aircraft map[string]Aircraft, tokens []token) (a Attempt, settled bool) {
 	if a, settled, ok := decodeOpeningUnable(aircraft, tokens); ok {
 		return a, settled
@@ -692,6 +715,14 @@ func assemble(c callsignMatch, r instructions, correction bool) string {
 		cmds = nil
 	}
 
+	// A pilot who calls again if not answered, and is sure they were spoken
+	// to, says nothing back to words that ask nothing of them but knows they
+	// were heard.
+	heard := ""
+	if c.certain() && c.addressee.aircraft.RepeatsUnansweredCalls {
+		heard = callsign + " " + heardCommand
+	}
+
 	switch {
 	case len(cmds) > 0:
 		// The correction applies to instructions; a request to hear
@@ -715,7 +746,7 @@ func assemble(c callsignMatch, r instructions, correction bool) string {
 			}
 			return callsign + " FC"
 		case r.kinds[kindAcknowledgment]:
-			return ""
+			return heard
 		case r.kinds[kindPositionID] && c.addressee.aircraft.State == stateVFR:
 			// A VFR pilot addressed with only the facility name is being
 			// invited to make their request.
@@ -724,14 +755,14 @@ func assemble(c callsignMatch, r instructions, correction bool) string {
 			}
 			return callsign + " GA"
 		}
-		return ""
+		return heard
 
 	case r.understood || !c.certain():
 		// Words that need no action get no answer: "standby for the
 		// approach". Nor do words that were not understood when the
 		// aircraft is in doubt: answering for the wrong aircraft is worse
 		// than silence.
-		return ""
+		return heard
 	}
 	return callsign + " AGAIN"
 }

@@ -186,6 +186,35 @@ func TestBuildAircraftContextExpectedVisualApproach(t *testing.T) {
 	}
 }
 
+// Pilots call again if not answered when the launch config says so, by
+// callsign and by type, and a roger to one then answers them.
+func TestBuildAircraftContextRepeatsUnansweredCalls(t *testing.T) {
+	state := &sim.UserState{}
+	state.CurrentConsolidation = map[sim.TCW]*sim.TCPConsolidation{"TEST": {PrimaryTCP: "TEST"}}
+	state.OnFrequency = map[av.ADSBCallsign]*sim.OnFrequencyAircraft{
+		"N123AB": {ADSBCallsign: "N123AB", ControllerFrequency: "TEST", Phase: nav.PhaseArrival,
+			AircraftType: "C172"},
+	}
+
+	tr := NewTranscriber(nil)
+	for _, on := range []bool{false, true} {
+		state.LaunchConfig.RepeatUnansweredCalls = on
+		ctx := tr.BuildAircraftContext(state, "TEST")
+		if len(ctx) < 2 {
+			t.Fatalf("%d entries in the context, want the callsign and the type", len(ctx))
+		}
+		for spoken, ac := range ctx {
+			if ac.RepeatsUnansweredCalls != on {
+				t.Errorf("%s: calls again %v, want %v", spoken, ac.RepeatsUnansweredCalls, on)
+			}
+		}
+		want := map[bool]string{false: "", true: "N123AB HEARD"}[on]
+		if got, err := tr.DecodeTranscript(ctx, "November one two three alpha bravo roger", ""); err != nil || got != want {
+			t.Errorf("roger, calling again %v: %q, %v; want %q", on, got, err, want)
+		}
+	}
+}
+
 // The context has what the pilot asked for and reported, and the indicated
 // airspeed.
 func TestBuildAircraftContextPilotReports(t *testing.T) {

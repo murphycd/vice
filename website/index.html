@@ -1538,6 +1538,13 @@ ZSU, ZBW, ZDC, ZDV, ZFW, ZJX, ZLA, ZLC, ZME, ZNY, and ZTL.
                     <td><code>ROGER</code></td>
                   </tr>
                   <tr>
+                    <td><code>HEARD</code></td>
+                    <td>The pilot hears you and says nothing back. With "Pilots call again if their check-in
+                    goes unanswered" selected in the settings window, speech to text gives this command for a
+                    transmission that asks nothing of the pilot, such as "roger" or "radar contact".</td>
+                    <td><code>HEARD</code></td>
+                  </tr>
+                  <tr>
                     <td><code>SAC</code></td>
                     <td>"Say aircraft type." The pilot says what type of aircraft they are flying.</td>
                     <td><code>SAC</code></td>
@@ -4848,7 +4855,9 @@ SBA, SNA, SCTLA, DCA, Del Rey, SAN, PCT SHD (Ketan K), TPA (Nelson T), AAC, BOS 
               radio frequency.  Once the (virtual) tower controller tells the aircraft to "contact
               departure", they will check in with a message on your radio frequency. It is at this point
               that you also have control of the aircraft and can start
-              issuing control commands to it.
+              issuing control commands to it. If you select "Pilots call again if their check-in goes
+              unanswered" in the settings window, a pilot whose call goes unanswered calls again about
+              15 seconds later, twice at most. Anything you say to them answers the call.
               </p>
 
             <h3 id="inbound-handoffs">Inbound Handoffs</h3>

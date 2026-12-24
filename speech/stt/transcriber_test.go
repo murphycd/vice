@@ -101,10 +101,13 @@ func TestDecodeCommandsForCallsign(t *testing.T) {
 func TestDecodeWithRetry(t *testing.T) {
 	t.Parallel()
 
+	// The pilot calls again if not answered, so words that ask nothing of
+	// them give HEARD.
 	aircraft := map[string]Aircraft{
-		"JetBlue 40 95": {Callsign: "JBU4095", State: "arrival", Altitude: 9000},
+		"JetBlue 40 95": {Callsign: "JBU4095", State: "arrival", Altitude: 9000, RepeatsUnansweredCalls: true},
 	}
 	const command = "JetBlue forty ninety five descend and maintain four thousand"
+	const heardInDoubt = "JetBlue forty ninety five new york approach request a visual"
 	for _, tt := range []struct {
 		name          string
 		first, second string
@@ -118,6 +121,10 @@ func TestDecodeWithRetry(t *testing.T) {
 		{"both transcripts ask again", "JetBlue forty ninety five", "JetBlue forty ninety five uh", "JBU4095 AGAIN", true, false},
 		{"nothing, then the callsign", "", "JetBlue forty ninety five", "JBU4095 AGAIN", true, true},
 		{"nothing twice", "", "yeah", "", true, false},
+		{"heard", "JetBlue forty ninety five roger", command, "JBU4095 HEARD", false, false},
+		{"heard, with words not understood", heardInDoubt, command, "JBU4095 D40", true, true},
+		{"heard, then nothing", heardInDoubt, "yeah", "JBU4095 HEARD", true, false},
+		{"nothing, then heard", "", "JetBlue forty ninety five roger", "JBU4095 HEARD", true, true},
 	} {
 		called := false
 		d, err := NewTranscriber(nil).DecodeWithRetry(aircraft, tt.first, "", func() (string, error) {

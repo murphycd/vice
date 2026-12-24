@@ -632,6 +632,7 @@ func drawPilotDelayEditor(d *nav.PilotDelays) {
 
 func (c *NewSimConfiguration) Start(config *Config) error {
 	c.ScenarioSpec.LaunchConfig.EnableTowerGoArounds = config.EnableTowerGoArounds
+	c.ScenarioSpec.LaunchConfig.RepeatUnansweredCalls = config.RepeatUnansweredCalls
 
 	if c.ScenarioSpec.LaunchConfig.TrafficSource == sim.TrafficSourceTimetable {
 		minutes, err := sim.TimetableStartMinute(c.NewSimRequest.StartTime, c.ScenarioSpec.LaunchConfig.TimetableAirport)

@@ -905,6 +905,44 @@ func TestAlertImmediately(t *testing.T) {
 	}
 }
 
+// A transmission that asks nothing of a pilot who calls again if not
+// answered reaches them, silently, only when the decoder is sure whom it was
+// for: it answers a call the pilot made. Other pilots get nothing, as before.
+func TestHeard(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		transcript string
+		expected   string // for pilots who call again
+	}{
+		{"roger", "Delta 88 roger", "DAL88 HEARD"},
+		{"radar contact", "Delta 88 Cleveland Center radar contact", "DAL88 HEARD"},
+		{"altimeter", "Delta 88 Detroit altimeter two niner niner two", "DAL88 HEARD"},
+		{"words that need no action", "Delta 88 standby for the approach", "DAL88 HEARD"},
+		{"roger before an instruction", "Delta 88 roger descend and maintain one zero thousand", "DAL88 D100"},
+		{"disregard", "Delta 88 disregard", ""},
+		{"callsign in doubt", "and then uh Delta 88 roger", ""},
+	}
+
+	provider := NewTranscriber(nil)
+	for _, callsAgain := range []bool{true, false} {
+		aircraft := map[string]Aircraft{
+			"Delta 88":  {Callsign: "DAL88", Altitude: 11000, State: "arrival", RepeatsUnansweredCalls: callsAgain},
+			"Delta 188": {Callsign: "DAL188", Altitude: 12000, State: "arrival", RepeatsUnansweredCalls: callsAgain},
+		}
+		for _, tt := range tests {
+			want := tt.expected
+			if !callsAgain && strings.HasSuffix(want, " "+heardCommand) {
+				want = ""
+			}
+			if result, _ := provider.DecodeTranscript(aircraft, tt.transcript, ""); result != want {
+				t.Errorf("%s, calling again %v: %q gives %q, want %q", tt.name, callsAgain, tt.transcript, result, want)
+			}
+		}
+	}
+}
+
 // Test position identification detection
 func TestPositionIdentification(t *testing.T) {
 	t.Parallel()
@@ -1162,6 +1200,9 @@ func TestUnable(t *testing.T) {
 			map[string]Aircraft{"Cessna 345": vfr(false), "United 123": united}, "N345 UN // UAL123 D50"},
 		{"then the callsign of the pilot heard last", "unable cessna 345 remain outside the class bravo",
 			map[string]Aircraft{"Cessna 345": vfr(true), "United 123": united}, "N345 UN"},
+		{"then the callsign of a pilot who calls again", "unable cessna 345 roger",
+			map[string]Aircraft{"Cessna 345": {Callsign: "N345", State: stateVFR, LastHeard: true, RepeatsUnansweredCalls: true}},
+			"N345 UN"},
 		{"then an alert", "unable break break united 123 traffic alert turn right immediately heading two seven zero",
 			map[string]Aircraft{"Cessna 345": vfr(true), "United 123": united}, "N345 UN // UAL123 IMMEDIATE R270"},
 	}
