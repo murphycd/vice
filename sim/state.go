@@ -221,6 +221,7 @@ func makeDerivedState(s *Sim) DerivedState {
 			ATPAVolume:                ac.ATPAVolume(),
 			IsTentative:               s.State.SimTime.Sub(ac.FirstSeen) < 5*time.Second,
 			DepartedHere:              ac.DepartedHere(),
+			FreeTrack:                 ac.freeTrack(),
 			VirtuallyControlled: ac.FlightPlan != nil &&
 				s.isVirtualController(ac.FlightPlan.TrackingController),
 		}
@@ -579,6 +580,7 @@ type Track struct {
 	IsTentative               bool // first 5 seconds after first contact
 	DepartedHere              bool // took off in the sim rather than entering it in flight
 	VirtuallyControlled       bool // tracked by a virtual controller rather than a human one
+	FreeTrack                 bool // ERAM tracks it free (no route, or off it) rather than flight plan aided (FLAT)
 }
 
 // OnFrequencyAircraft is an aircraft whose pilot is on a controller's
