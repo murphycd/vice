@@ -389,6 +389,9 @@ func uiResetControlClient(c *client.ControlClient, config *Config, p platform.Pl
 	ui.launchControlWindow = nil
 	ui.showScenarioInfo = !config.NoBriefAtScenarioStart
 	clear(acknowledgedATIS)
+	// A facility's scenarios share one brief, so a new sim may bring the same
+	// text, and its generation index starts below the one the brief was parsed at.
+	ui.brief.Invalidate()
 }
 
 ///////////////////////////////////////////////////////////////////////////

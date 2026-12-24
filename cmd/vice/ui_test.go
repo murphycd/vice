@@ -5,10 +5,18 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/AllenDang/cimgui-go/imgui"
+	"github.com/mmp/vice/client"
+	"github.com/mmp/vice/gui"
+	"github.com/mmp/vice/platform"
 	"github.com/mmp/vice/platform/audio"
+	"github.com/mmp/vice/sim"
 )
 
 func TestMicMonitor(t *testing.T) {
@@ -62,5 +70,57 @@ func TestMicMonitor(t *testing.T) {
 				t.Errorf("got warnings at %v, expected %v", warnings, tc.warnings)
 			}
 		})
+	}
+}
+
+type unscaledPlatform struct{ platform.Platform }
+
+func (unscaledPlatform) DPIScale() float32 { return 1 }
+
+// A new sim of the same facility brings the same brief text and a lower
+// generation index, and the brief shows the new position's sections.
+func TestNewSimRereadsBrief(t *testing.T) {
+	// Headless imgui. The context is never destroyed: after gui.InitFonts,
+	// DestroyContext kills the test process.
+	imgui.CreateContext()
+	io := imgui.CurrentIO()
+	io.SetIniFilename("")
+	io.SetDisplaySize(imgui.Vec2{X: 1200, Y: 900})
+	io.SetDeltaTime(1.0 / 60)
+	// Without this flag, NewFrame asserts that the font atlas was built beforehand.
+	io.SetBackendFlags(io.BackendFlags() | imgui.BackendFlagsRendererHasTextures)
+	gui.InitFonts(1, nil)
+
+	const md = "::: if tcp:20\nDresden text.\n::: endif tcp:20\n" +
+		"::: if tcp:21\nWindsor text.\n::: endif tcp:21\n"
+	dir := t.TempDir()
+	// Draws the brief for a sim where tcw is signed in and returns the text imgui logged.
+	draw := func(tcw string, generation int) string {
+		var state client.SimState
+		state.UserTCW = sim.TCW(tcw)
+		state.CurrentConsolidation = map[sim.TCW]*sim.TCPConsolidation{sim.TCW(tcw): {PrimaryTCP: sim.TCP(tcw)}}
+		state.GenerationIndex = generation
+
+		logPath := filepath.Join(dir, tcw+".txt")
+		imgui.NewFrame()
+		imgui.Begin("brief")
+		imgui.LogToFileV(-1, logPath)
+		ui.brief.Draw(md, unscaledPlatform{}, 13, &state, nil, nil)
+		imgui.LogFinish()
+		imgui.End()
+		imgui.EndFrame()
+		text, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+
+	if text := draw("20", 500); !strings.Contains(text, "Dresden") {
+		t.Fatalf("sim for 20: brief drew %q, expected Dresden's section", text)
+	}
+	uiResetControlClient(nil, &Config{}, nil, nil)
+	if text := draw("21", 3); strings.Contains(text, "Dresden") || !strings.Contains(text, "Windsor") {
+		t.Errorf("new sim for 21: brief drew %q, expected Windsor's section only", text)
 	}
 }
