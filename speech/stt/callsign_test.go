@@ -497,6 +497,27 @@ func TestCallsignRepairs(t *testing.T) {
 	}
 }
 
+// A military callsign keyed digit by digit, as GetCallsignSpoken keys it,
+// is recognized said that way or in group form.
+func TestMilitaryCallsignDigits(t *testing.T) {
+	aircraft := map[string]Aircraft{
+		"Gold one zero":        {Callsign: "GOLD10", State: "arrival", Altitude: 9000},
+		"Reach one five seven": {Callsign: "RCH157", State: "arrival", Altitude: 9000},
+		"American 10":          {Callsign: "AAL10", State: "arrival", Altitude: 9000},
+	}
+	for _, tt := range []struct{ transcript, expected string }{
+		{"Gold one zero descend and maintain four thousand", "GOLD10 D40"},
+		{"Gold ten descend and maintain four thousand", "GOLD10 D40"},
+		{"Reach one five seven descend and maintain four thousand", "RCH157 D40"},
+		{"Reach one fifty seven descend and maintain four thousand", "RCH157 D40"},
+		{"American one zero descend and maintain four thousand", "AAL10 D40"},
+	} {
+		if got, _ := NewTranscriber(nil).DecodeTranscript(aircraft, tt.transcript, ""); got != tt.expected {
+			t.Errorf("%q: got %q, want %q", tt.transcript, got, tt.expected)
+		}
+	}
+}
+
 // TestSharedIdentifier checks what is made of a callsign when two aircraft
 // on the frequency have the identifier that was said.
 func TestSharedIdentifier(t *testing.T) {
