@@ -11,6 +11,7 @@ import (
 
 	av "github.com/mmp/vice/aviation"
 	"github.com/mmp/vice/aviation/db"
+	"github.com/mmp/vice/client"
 	"github.com/mmp/vice/math"
 	"github.com/mmp/vice/renderer"
 	"github.com/mmp/vice/scope"
@@ -76,6 +77,46 @@ func (ep *Scope) addAltimSetStation(icao av.ICAOAirportCode) {
 	} else {
 		ep.AltimSetAirports = append(ep.AltimSetAirports, icao)
 	}
+}
+
+// adaptedAltimSetStations returns the stations a new sim's ALTIM SET starts
+// with: the "altimeters" adapted for the positions the user holds, the
+// position signed in to first, or failing those its area's.
+func adaptedAltimSetStations(ss *client.SimState) []av.ICAOAirportCode {
+	fa := &ss.FacilityAdaptation
+	var lists [][]av.ICAOAirportCode
+	for _, pos := range ss.GetPositionsForTCW(ss.UserTCW) {
+		if pa, ok := fa.Positions[pos]; ok && len(pa.Altimeters) > 0 {
+			lists = append(lists, pa.Altimeters)
+		}
+	}
+	if len(lists) == 0 {
+		if ctrl, ok := ss.Controllers[ss.PrimaryPositionForTCW(ss.UserTCW)]; ok && ctrl.Area != "" {
+			if aa, ok := fa.Areas[ctrl.Area]; ok {
+				lists = append(lists, aa.Altimeters)
+			}
+		}
+	}
+	return mergeStationLists(lists...)
+}
+
+// mergeStationLists merges station lists keeping each list's order: a
+// station not yet in the result goes right after the station before it in
+// its own list. Lists DTW ERI CLE and DTW YXU ERI CLE give DTW YXU ERI CLE.
+func mergeStationLists(lists ...[]av.ICAOAirportCode) []av.ICAOAirportCode {
+	var out []av.ICAOAirportCode
+	for _, l := range lists {
+		at := 0
+		for _, ap := range l {
+			if i := slices.Index(out, ap); i >= 0 {
+				at = i + 1
+			} else {
+				out = slices.Insert(out, at, ap)
+				at++
+			}
+		}
+	}
+	return out
 }
 
 // altimSetEntryChars is the width of an ALTIM SET entry.
@@ -463,8 +504,22 @@ func toggleWXReportStation(ep *Scope, ctx *scope.Context, icao av.ICAOAirportCod
 // showing "-M-", matching the behavior for known airports without
 // bundled data.
 func requestMETARIfMissing(ctx *scope.Context, icao av.ICAOAirportCode) {
-	if _, ok := ctx.Client.State.METAR[icao]; !ok {
-		ctx.Client.AddMETARAirport(icao)
+	requestMissingMETAR(ctx.Client, ctx.Client.State.METAR, []av.ICAOAirportCode{icao})
+}
+
+// metarRequester is the part of client.ControlClient that asks the server
+// for a station's METAR.
+type metarRequester interface {
+	AddMETARAirport(icao av.ICAOAirportCode)
+}
+
+// requestMissingMETAR asks for the stations that have no METAR yet. The
+// server sends it only for the scenario's airports and the ones asked for.
+func requestMissingMETAR(r metarRequester, metar map[av.ICAOAirportCode]wx.METAR, stations []av.ICAOAirportCode) {
+	for _, icao := range stations {
+		if _, ok := metar[icao]; !ok {
+			r.AddMETARAirport(icao)
+		}
 	}
 }
 

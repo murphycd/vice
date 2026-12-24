@@ -298,6 +298,20 @@ func (fc *FacilityConfig) validateAdaptation(isARTCC bool, e *util.ErrorLogger) 
 		e.ErrorString(`%s: invalid value for "monitor": must be "legacy", "mdm3", or "mdm4"`, fa.Monitor)
 	}
 
+	// A null entry would be dereferenced below and by the scopes.
+	for tcp, config := range fa.Positions {
+		if config == nil {
+			e.ErrorString(`Control position %q in "controllers" is null`, tcp)
+			delete(fa.Positions, tcp)
+		}
+	}
+	for areaNum, ac := range fa.Areas {
+		if ac == nil {
+			e.ErrorString(`Area %q in "areas" is null`, areaNum)
+			delete(fa.Areas, areaNum)
+		}
+	}
+
 	if len(fa.Positions) > 0 {
 		var err error
 		fa.Positions, err = util.CommaKeyExpand(fa.Positions)
@@ -708,9 +722,23 @@ func (fc *FacilityConfig) validateERAMAdaptation(e *util.ErrorLogger) {
 	// Pseudo-ERAM coordination adaptation.
 	enroute.Validate(fa.ArtsCoordination, fa.Restrictions, e)
 
+	// The ALTIM SET starts with these stations and asks for their METAR.
+	checkAltimeters := func(stations []av.ICAOAirportCode) {
+		for _, ap := range stations {
+			if err := db.CheckAirport("altimeters", ap); err != nil {
+				e.Error(err)
+			}
+		}
+	}
 	for tcp, config := range fa.Positions {
 		e.Push(fmt.Sprintf("controllers[%s]", tcp))
 		config.AltitudeLimits.Validate(e)
+		checkAltimeters(config.Altimeters)
+		e.Pop()
+	}
+	for areaNum, ac := range fa.Areas {
+		e.Push(fmt.Sprintf("areas[%s]", areaNum))
+		checkAltimeters(ac.Altimeters)
 		e.Pop()
 	}
 
