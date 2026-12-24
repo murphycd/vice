@@ -148,6 +148,14 @@ func loadNeighborControllers(configs *facilityConfigCache, filesystem fs.FS, sg 
 		return
 	}
 
+	// A neighbor outside the FAA's data has its positions in handoff_ids.
+	if i := slices.IndexFunc(handoffIDs, func(hid sim.HandoffID) bool {
+		return hid.ID == neighbor && len(hid.ControlPositions) > 0
+	}); i != -1 {
+		addNeighborControllers(sg, prefix, true, handoffIDs[i].ControlPositions)
+		return
+	}
+
 	// Determine the ARTCC for this neighbor.
 	artcc := db.DB.ARTCCForFacility(neighbor)
 	if artcc == "" {
@@ -169,15 +177,22 @@ func loadNeighborControllers(configs *facilityConfigCache, filesystem fs.FS, sg 
 		return
 	}
 
-	// Add neighbor controllers under the full prefix only.
-	// Shorter references are resolved at lookup time via resolveController.
-	// Don't overwrite existing positions (the primary facility takes precedence).
-	neighborIsARTCC := db.DB.IsARTCC(neighbor)
-	for position, ctrl := range fc.ControlPositions {
+	addNeighborControllers(sg, prefix, db.DB.IsARTCC(neighbor), fc.ControlPositions)
+}
+
+// addNeighborControllers adds a neighbor's positions to the group under the
+// full prefix only. Shorter references are resolved at lookup time via
+// resolveController. Existing positions aren't overwritten (the primary
+// facility takes precedence).
+func addNeighborControllers(sg *Group, prefix string, eram bool, positions map[sim.TCP]*av.Controller) {
+	for position, ctrl := range positions {
+		if ctrl == nil {
+			continue
+		}
 		ctrlCopy := deep.MustCopy(ctrl)
 		ctrlCopy.FacilityIdentifier = prefix
 		ctrlCopy.Position = string(position)
-		if neighborIsARTCC {
+		if eram {
 			ctrlCopy.ERAMFacility = true
 		}
 		pid := sim.TCP(ctrlCopy.PositionId())
