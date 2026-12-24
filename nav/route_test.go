@@ -1205,3 +1205,38 @@ func TestDirectFixWhenAbleHasHeadingDelay(t *testing.T) {
 		t.Errorf("delay %v is longer than the heading delay %v", d, f.nav.Delays.HeadingFromHeading.Max)
 	}
 }
+
+// An aircraft that diverts keeps the altitude it was assigned or cleared to,
+// and with neither, the one its route's restrictions had it going to.
+func TestDivertKeepsTargetAltitude(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		assigned, cleared float32
+		want              float32
+	}{
+		{"route restriction", 0, 0, 17000},
+		{"cleared", 0, 15000, 15000},
+		{"assigned", 14000, 0, 14000},
+	} {
+		f := NewArrivalFlight(t, ArrivalConfig{
+			Waypoints:        "SAJUL DETGY/a17000 HAUPT",
+			DepartureAirport: "KMCO",
+			ArrivalAirport:   "KJFK",
+			AircraftType:     "A320",
+			InitialAltitude:  13000,
+			InitialSpeed:     280,
+			AssignedAltitude: tc.assigned,
+			ClearedAltitude:  tc.cleared,
+		})
+		f.nav.FinalAltitude = 35000 // climbing to cruise
+		if before, _, _ := f.nav.TargetAltitude(); before != tc.want {
+			t.Fatalf("%s: target %.0f before diverting, want %.0f", tc.name, before, tc.want)
+		}
+
+		f.nav.DivertToAirport("KPHL")
+
+		if after, _, _ := f.nav.TargetAltitude(); after != tc.want {
+			t.Errorf("%s: target %.0f after diverting, want %.0f", tc.name, after, tc.want)
+		}
+	}
+}

@@ -746,8 +746,10 @@ func loadEmergencies(e *util.ErrorLogger) []sim.Emergency {
 					em.ApplicableTo |= sim.EmergencyApplicabilityExternal
 				case "approach":
 					em.ApplicableTo |= sim.EmergencyApplicabilityApproach
+				case "enroute":
+					em.ApplicableTo |= sim.EmergencyApplicabilityEnroute
 				default:
-					e.ErrorString(`invalid "applicable_to" value %q: must be one or more of "departure", "arrival", "external", "approach" (comma-separated)`,
+					e.ErrorString(`invalid "applicable_to" value %q: must be one or more of "departure", "arrival", "external", "approach", "enroute" (comma-separated)`,
 						typeStr)
 				}
 			}
@@ -757,8 +759,8 @@ func loadEmergencies(e *util.ErrorLogger) []sim.Emergency {
 			e.ErrorString(`no emergency "stages" defined`)
 		}
 		for i, stage := range em.Stages {
-			// transmission is required unless request_return is true
-			if stage.Transmission == "" && !stage.RequestReturn {
+			// transmission is required unless request_return or request_divert is true
+			if stage.Transmission == "" && !stage.RequestReturn && !stage.RequestDivert {
 				e.ErrorString(`stage %d missing required field "transmission"`, i)
 			}
 			// duration_minutes is required for all stages except the last one

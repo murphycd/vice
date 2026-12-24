@@ -587,6 +587,7 @@ func (s *Sim) waitingContact(tcw TCW, ac *Aircraft) *PendingContact {
 // report them, but virtual controllers have no client, so we process their
 // contacts here in the update loop.
 func (s *Sim) processVirtualControllerContacts() {
+	var leaving []av.ADSBCallsign
 	for tcp, contacts := range util.SortedMap(s.PendingContacts) {
 		if !s.isVirtualController(tcp) {
 			continue
@@ -600,10 +601,18 @@ func (s *Sim) processVirtualControllerContacts() {
 
 				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && ac.goesOnCourseForVirtual() {
 					s.enqueueDepartOnCourse(ac.ADSBCallsign)
+				} else if ok && ac.leavesWithVirtual() {
+					leaving = append(leaving, ac.ADSBCallsign)
 				}
 				// In any case, we can drop it from the pending contacts slice.
 				return false
 			})
+	}
+	// Deleting an aircraft changes the pending contacts, so only now.
+	for _, callsign := range leaving {
+		if ac, ok := s.Aircraft[callsign]; ok {
+			s.deleteAircraft(ac, DeleteDiverted)
+		}
 	}
 }
 

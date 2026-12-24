@@ -186,6 +186,7 @@ const (
 	DeleteByController
 	DeletePrespawn   // culled while the sim prespawned its traffic
 	DeleteRateChange // a flight waiting to launch, dropped by a launch config change
+	DeleteDiverted   // diverted, then called a virtual controller
 )
 
 func (r DeleteReason) String() string {
@@ -202,6 +203,8 @@ func (r DeleteReason) String() string {
 		return "culled in prespawn"
 	case DeleteRateChange:
 		return "dropped by rate change"
+	case DeleteDiverted:
+		return "diverted"
 	default:
 		return "(unhandled delete reason)"
 	}
@@ -210,7 +213,7 @@ func (r DeleteReason) String() string {
 // losesTarget reports whether the aircraft left the sim on its own, so that
 // the tracker stops receiving its reports.
 func (r DeleteReason) losesTarget() bool {
-	return r == DeleteLanded || r == DeleteAtWaypoint || r == DeleteCulled
+	return r == DeleteLanded || r == DeleteAtWaypoint || r == DeleteCulled || r == DeleteDiverted
 }
 
 func (s *Sim) deleteAircraft(ac *Aircraft, reason DeleteReason) {

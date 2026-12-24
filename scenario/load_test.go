@@ -32,6 +32,32 @@ func TestLoadResources(t *testing.T) {
 	}
 }
 
+// An emergency stage may leave out its transmission when it asks to return or
+// to divert, and otherwise needs one.
+func TestLoadEmergencyStageWithoutTransmission(t *testing.T) {
+	t.Cleanup(func() { util.SetResourcesOverlay("") })
+	for _, tc := range []struct {
+		stage   string
+		wantErr bool
+	}{
+		{`{"request_return": true}`, false},
+		{`{"request_divert": true}`, false},
+		{`{"checklists": true}`, true},
+	} {
+		overlay := t.TempDir()
+		file := `{"emergencies": [{"name": "Test", "applicable_to": "enroute", "stages": [` + tc.stage + `]}]}`
+		if err := os.WriteFile(filepath.Join(overlay, "emergencies.json"), []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		util.SetResourcesOverlay(overlay)
+		var e util.ErrorLogger
+		loadEmergencies(&e)
+		if e.HaveErrors() != tc.wantErr {
+			t.Errorf("%s: errors %q, want errors %v", tc.stage, e.String(), tc.wantErr)
+		}
+	}
+}
+
 // TestLoadRereadsFacilityConfigs checks that every Load reads the facility
 // configurations afresh, so that a reload picks up a file that was added to
 // or removed from the overlay directory since the last one just as it does

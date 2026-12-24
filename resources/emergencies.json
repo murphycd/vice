@@ -138,11 +138,12 @@
     },
     {
       "name": "Medical Emergency",
-      "applicable_to": "arrival,external,approach,departure",
+      "applicable_to": "arrival,external,approach,departure,enroute",
       "stages": [
         {
           "transmission": "[we've got a|] [passenger|] medical emergency [on board|], request [EMTs|medical assistance] [on arrival|at the gate]",
-          "request_return": true
+          "request_return": true,
+          "request_divert": true
         }
       ]
     },
