@@ -50,6 +50,15 @@ type TrackState struct {
 
 	OSectorEndTime sim.Time
 
+	// NeighborHandoffID is the STARS id of a neighbor the user just handed
+	// the track to as a whole. Field E shows it, HDDD, until
+	// NeighborHandoffEndTime unless the handoff has been answered by then,
+	// and after that the position the neighbor picked. NeighborHandoffSent
+	// is set once the sim has the handoff.
+	NeighborHandoffID      string
+	NeighborHandoffEndTime sim.Time
+	NeighborHandoffSent    bool
+
 	hoverVCI bool // if the user is hovering over the VCI field
 
 	HSFHide bool
