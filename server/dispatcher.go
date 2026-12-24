@@ -358,6 +358,22 @@ func (sd *dispatcher) HandoffTrack(h *HandoffArgs, update *SimStateUpdate) error
 	})
 }
 
+type NeighborHandoffArgs struct {
+	ControllerToken string
+	ACID            sim.ACID
+	Neighbor        string
+}
+
+const HandoffTrackToNeighborRPC = "Sim.HandoffTrackToNeighbor"
+
+func (sd *dispatcher) HandoffTrackToNeighbor(h *NeighborHandoffArgs, update *SimStateUpdate) error {
+	defer sd.sm.lg.CatchAndReportCrash()
+
+	return sd.runSimCommand(h.ControllerToken, update, func(c *controllerContext) error {
+		return c.sim.HandoffTrackToNeighbor(c.tcw, h.ACID, h.Neighbor)
+	})
+}
+
 const RedirectHandoffRPC = "Sim.RedirectHandoff"
 
 func (sd *dispatcher) RedirectHandoff(h *HandoffArgs, update *SimStateUpdate) error {
