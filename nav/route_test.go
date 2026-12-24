@@ -1205,3 +1205,29 @@ func TestDirectFixWhenAbleHasHeadingDelay(t *testing.T) {
 		t.Errorf("delay %v is longer than the heading delay %v", d, f.nav.Delays.HeadingFromHeading.Max)
 	}
 }
+
+// An aircraft on a heading turns back to its route, and keeps the heading
+// when no route is left.
+func TestTurnOnCourse(t *testing.T) {
+	for _, routeLeft := range []bool{true, false} {
+		f := NewArrivalFlight(t, ArrivalConfig{
+			Waypoints:        "SAJUL/star DETGY/star HAUPT/star",
+			DepartureAirport: "KMCO",
+			ArrivalAirport:   "KJFK",
+			AircraftType:     "A320",
+			InitialAltitude:  11000,
+			InitialSpeed:     250,
+			OnSTAR:           true,
+		})
+		f.nav.AssignHeading(math.MagneticHeading(360), av.TurnClosest, f.simTime, 0)
+		f.Step(10)
+		if !routeLeft {
+			f.nav.Waypoints = nil
+		}
+
+		f.nav.TurnOnCourse("", f.simTime)
+		if _, onHeading := f.nav.AssignedHeading(); onHeading == routeLeft {
+			t.Errorf("route left %v: still on a heading %v", routeLeft, onHeading)
+		}
+	}
+}

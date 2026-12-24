@@ -6,6 +6,7 @@ package scenario
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/brunoga/deep"
 	av "github.com/mmp/vice/aviation"
@@ -53,6 +54,10 @@ type Scenario struct {
 	InboundFlowDefaultRates map[string]map[string]float32 `json:"inbound_rates"`
 
 	Airspace map[sim.TCP][]string `json:"airspace"`
+
+	// VirtualControllerRules say what virtual controllers do when a pilot
+	// calls them; they are tried before the group's.
+	VirtualControllerRules []sim.VirtualControllerRule `json:"virtual_controller_rules,omitempty"`
 
 	Description      string                `json:"description,omitempty"`
 	DepartureRunways []sim.DepartureRunway `json:"departure_runways,omitempty"`
@@ -135,6 +140,7 @@ func (sg *Group) NewSimConfiguration(scenarioName string, lc sim.LaunchConfig) (
 		ControllerConfiguration:    &sc.ControllerConfiguration,
 		ConfigurationId:            sc.ConfigurationString,
 		HandoffIDs:                 sg.FacilityConfig.HandoffIDs,
+		VirtualControllerRules:     slices.Concat(sc.VirtualControllerRules, sg.VirtualControllerRules),
 		ERAMCoordination:           sg.ERAMCoordination,
 	}
 

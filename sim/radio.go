@@ -161,6 +161,7 @@ type PendingContact struct {
 	PrebuiltTransmission   *speech.RadioTransmission // For emergency transmissions: pre-built message
 	ATIS                   string                    // For arrivals: the ATIS letter the pilot reports, if any
 	RequestsApproach       bool                      // For arrivals: the pilot makes their ApproachRequest
+	From                   ControlPosition           // Position the aircraft was talking to, if any
 }
 
 // PilotTransmission is what a pilot who has called a controller says,
@@ -598,8 +599,13 @@ func (s *Sim) processVirtualControllerContacts() {
 					return true // not ready yet; leave it in the slice
 				}
 
-				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok && ac.goesOnCourseForVirtual() {
-					s.enqueueDepartOnCourse(ac.ADSBCallsign)
+				if ac, ok := s.Aircraft[pc.ADSBCallsign]; ok {
+					if i, rule := s.virtualControllerRule(ac, ControlPosition(tcp), pc.From); rule != nil {
+						// The scenario says what this controller does
+						s.enqueueVirtualControllerRule(ac, i, pc.From)
+					} else if ac.goesOnCourseForVirtual() {
+						s.enqueueDepartOnCourse(ac.ADSBCallsign)
+					}
 				}
 				// In any case, we can drop it from the pending contacts slice.
 				return false
@@ -633,6 +639,7 @@ func (s *Sim) enqueueControllerContact(ac *Aircraft, tcp TCP, fromPos ControlPos
 		Type:             ac.checkInTransmissionType(),
 		ATIS:             s.atisToReport(ac, tcp, fromPos),
 		RequestsApproach: s.requestApproachOnContact(ac, tcp, fromPos),
+		From:             fromPos,
 	})
 }
 
