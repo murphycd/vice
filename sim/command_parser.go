@@ -1096,6 +1096,8 @@ func (s *Sim) runOneControlCommand(tcw TCW, callsign av.ADSBCallsign, command st
 			return s.ReportEstablished(tcw, callsign)
 		} else if command == "ROGER" {
 			return s.Acknowledge(tcw, callsign)
+		} else if command == "RTC" {
+			return s.AdviseReadyToCopy(tcw, callsign)
 		} else if spec, ok := strings.CutPrefix(command, "RC"); ok {
 			return s.runAtAltitudeCommand(tcw, callsign, spec, false, delayReduction)
 		} else if hdg, fix, turn, ok := parseWhenAbleDirect(command[1:]); ok {
