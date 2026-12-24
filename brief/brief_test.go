@@ -6,6 +6,7 @@ package brief
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,5 +101,23 @@ func TestParseMarkdownTransformsNodes(t *testing.T) {
 	}
 	if docMaps[0].DocMap.File != "videomaps/test.gob.zst" {
 		t.Fatalf("doc map file = %q", docMaps[0].DocMap.File)
+	}
+}
+
+// A table caption keeps the text of its code spans and emphasis, and a line
+// break in it becomes a space.
+func TestTableCaptionText(t *testing.T) {
+	md := "| A | B |\n|---|---|\n| x | y |\n\n: See `LIDDS4` and *the chart*\nhere\n"
+	parsed := ParseMarkdown([]byte(md), ParseOptions{})
+
+	var captions []string
+	_ = ast.Walk(parsed.AST(), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if c, ok := n.(*TableCaption); ok && entering {
+			captions = append(captions, c.Caption)
+		}
+		return ast.WalkContinue, nil
+	})
+	if want := []string{"See LIDDS4 and the chart here"}; !slices.Equal(captions, want) {
+		t.Errorf("got captions %q, expected %q", captions, want)
 	}
 }

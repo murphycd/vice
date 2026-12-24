@@ -135,13 +135,17 @@ func (t *tableCaptionTransformer) Transform(node *ast.Document, reader text.Read
 			// Check if the next sibling is a paragraph
 			nextSibling := table.NextSibling()
 			if para, ok := nextSibling.(*ast.Paragraph); ok {
-				// Extract paragraph text
+				// Extract paragraph text, including that inside code spans and emphasis
 				var text strings.Builder
-				for child := para.FirstChild(); child != nil; child = child.NextSibling() {
-					if textNode, ok := child.(*ast.Text); ok {
+				_ = ast.Walk(para, func(child ast.Node, entering bool) (ast.WalkStatus, error) {
+					if textNode, ok := child.(*ast.Text); ok && entering {
 						text.Write(textNode.Segment.Value(reader.Source()))
+						if textNode.SoftLineBreak() || textNode.HardLineBreak() {
+							text.WriteByte(' ')
+						}
 					}
-				}
+					return ast.WalkContinue, nil
+				})
 
 				if captionText, ok := strings.CutPrefix(text.String(), ": "); ok {
 					captionsToTransform = append(captionsToTransform, captionToTransform{
